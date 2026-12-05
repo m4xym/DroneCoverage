@@ -16,22 +16,39 @@ public partial class SimulationController : Node3D
 		AlbedoColor = Colors.LightSeaGreen
 	};
 
-	private Node3D drone;
-	private Label progress;
-	private Timer stepTimer;
-	private int visitedCount;
+	private Node3D drone1;
+	private Node3D drone2;
+	private GridCell[] route1;
+	private GridCell[] route2;
+	private int nextIndex;
+	private Label progress = null!;
+	private Godot.Timer stepTimer = null!;
+
+	private readonly StandardMaterial3D trail1 = new()
+	{
+		AlbedoColor = Colors.LightSeaGreen
+	};
+
+	private readonly StandardMaterial3D trail2 = new()
+	{
+		AlbedoColor = Colors.Goldenrod
+	};
 
 	public override void _Ready()
 	{
-		drone = GetNode<Node3D>("Drone");
+		drone1 = GetNode<Node3D>("Drone1");
+		drone2 = GetNode<Node3D>("Drone2");
 		progress = GetNode<Label>("Progress");
 		stepTimer = GetNode<Timer>("StepTimer");
 
-		CreateGrid();
-		VisitNextCell();
+		int splitRow = SweepRoute.Side / 2;
+		route1 = SweepRoute.Generate(0, splitRow).ToArray();
+		route2 = SweepRoute.Generate(splitRow, SweepRoute.Side - splitRow).ToArray();
 
-		stepTimer.Timeout += VisitNextCell;
+		CreateGrid();
+		stepTimer.Timeout += AdvanceBothDrones;
 		stepTimer.Start();
+		AdvanceBothDrones();
 	}
 
 	private void CreateGrid()
@@ -72,18 +89,30 @@ public partial class SimulationController : Node3D
 		);
 	}
 
-	private void VisitNextCell()
+	private void AdvanceBothDrones()
 	{
-		var cell = route[visitedCount];
-		var tile = tiles[cell.Column, cell.Row];
+		if (nextIndex < route1.Length)
+			VisitCell(drone1, route1[nextIndex], trail1);
 
-		tile.MaterialOverride = visitedMaterial;
-		drone.Position = tile.Position + Vector3.Up;
+		if (nextIndex < route2.Length)
+			VisitCell(drone2, route2[nextIndex], trail2);
 
-		visitedCount++;
-		progress.Text = $"Visited {visitedCount} / {route.Length}";
+		nextIndex++;
 
-		if (visitedCount == route.Length)
+		int visited1 = System.Math.Min(nextIndex, route1.Length);
+		int visited2 = System.Math.Min(nextIndex, route2.Length);
+		int totalCells = SweepRoute.Side * SweepRoute.Side;
+
+		progress.Text = $"Visited {visited1 + visited2} / {totalCells}";
+
+		if (visited1 == route1.Length && visited2 == route2.Length)
 			stepTimer.Stop();
+	}
+
+	private void VisitCell(Node3D drone, GridCell cell, StandardMaterial3D trail)
+	{
+		var tile = tiles[cell.Column, cell.Row];
+		tile.MaterialOverride = trail;
+		drone.Position = tile.Position + Vector3.Up;
 	}
 }

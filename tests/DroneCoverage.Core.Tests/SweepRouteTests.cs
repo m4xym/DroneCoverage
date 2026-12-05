@@ -48,4 +48,31 @@ public class SweepRouteTests
             Assert.Equal(new GridCell(lastColumn, row), route[row * 10 + 9]);
         }
     }
+
+    [Fact]
+    public void TwoBandsDivideTheFieldEvenlyWithoutOverlap()
+    {
+        var upper = SweepRoute.Generate(0, 5).ToArray();
+        var lower = SweepRoute.Generate(5, 5).ToArray();
+
+        Assert.Equal(50, upper.Length);
+        Assert.Equal(50, lower.Length);
+        Assert.All(upper, cell => Assert.InRange(cell.Row, 0, 4));
+        Assert.All(lower, cell => Assert.InRange(cell.Row, 5, 9));
+        Assert.Empty(upper.Intersect(lower));
+
+        var combined = upper.Concat(lower).ToHashSet();
+        Assert.True(combined.SetEquals(SweepRoute.Generate()));
+    }
+
+    [Fact]
+    public void SecondBandStartsAtItsOwnLeftEdgeAndTurnsAtTheRightEdge()
+    {
+        var route = SweepRoute.Generate(5, 5).ToArray();
+
+        Assert.Equal(new GridCell(0, 5), route[0]);
+        Assert.Equal(new GridCell(9, 5), route[9]);
+        Assert.Equal(new GridCell(9, 6), route[10]);
+        Assert.Equal(new GridCell(8, 6), route[11]);
+    }
 }

@@ -12,7 +12,7 @@ script = ExtResource("1_glv2v")
 [node name="Ground" type="MeshInstance3D" parent="." unique_id=1003471029]
 mesh = SubResource("PlaneMesh_nsd54")
 
-[node name="Drone" parent="." unique_id=1688903493 instance=ExtResource("2_uu6xs")]
+[node name="Drone1" parent="." unique_id=1688903493 instance=ExtResource("2_uu6xs")]
 transform = Transform3D(4, 0, 0, 0, 1, 0, 0, 0, 4, -4, 1, 0)
 
 [node name="Camera3D" type="Camera3D" parent="." unique_id=1116195263]
@@ -33,3 +33,6 @@ offset_top = 12.0
 offset_right = 120.0
 offset_bottom = 35.0
 text = "Visited 0 / 100"
+
+[node name="Drone2" parent="." unique_id=1779441230 instance=ExtResource("2_uu6xs")]
+transform = Transform3D(4, 0, 0, 0, 1, 0, 0, 0, 4, -4, 1, 0)
