@@ -13,7 +13,7 @@ script = ExtResource("1_glv2v")
 mesh = SubResource("PlaneMesh_nsd54")
 
 [node name="Drone" parent="." unique_id=1688903493 instance=ExtResource("2_uu6xs")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 1, 0)
+transform = Transform3D(4, 0, 0, 0, 1, 0, 0, 0, 4, -4, 1, 0)
 
 [node name="Camera3D" type="Camera3D" parent="." unique_id=1116195263]
 transform = Transform3D(1, 0, 0, 0, -4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 18, 0)
@@ -23,3 +23,13 @@ size = 110.0
 
 [node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=849473920]
 transform = Transform3D(0.8660254, 0.43301272, -0.24999999, 0, 0.49999997, 0.86602545, 0.5, -0.75, 0.43301266, 0, 0, 0)
+
+[node name="StepTimer" type="Timer" parent="." unique_id=204152225]
+wait_time = 0.25
+
+[node name="Progress" type="Label" parent="." unique_id=2017659706]
+offset_left = 12.0
+offset_top = 12.0
+offset_right = 120.0
+offset_bottom = 35.0
+text = "Visited 0 / 100"
