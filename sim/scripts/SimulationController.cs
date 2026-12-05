@@ -1,6 +1,12 @@
 using DroneCoverage.Core;
 using Godot;
 
+public enum AllocationStrategy
+{
+	RowBands = 0,
+	ContiguousSweep = 1
+}
+
 public partial class SimulationController : Node3D
 {
 	private const float CellSize = 10f;
@@ -8,6 +14,8 @@ public partial class SimulationController : Node3D
 
 	[Export(PropertyHint.Range, "1,10,1")]
 	public int DroneCount { get; set; } = 2;
+	[Export]
+	public AllocationStrategy Strategy { get; set; } = AllocationStrategy.RowBands;
 
 	private readonly MeshInstance3D[,] tiles =
 		new MeshInstance3D[SweepRoute.Side, SweepRoute.Side];
@@ -26,7 +34,13 @@ public partial class SimulationController : Node3D
 		progress = GetNode<Label>("Progress");
 		stepTimer = GetNode<Godot.Timer>("StepTimer");
 
-		routes = RowBandPlanner.Plan(DroneCount);
+		routes = Strategy switch
+		{
+			AllocationStrategy.RowBands => RowBandPlanner.Plan(DroneCount),
+			AllocationStrategy.ContiguousSweep => ContiguousSweepPlanner.Plan(DroneCount),
+			_ => throw new System.ArgumentOutOfRangeException(nameof(Strategy))
+		};
+
 		drones = new Node3D[routes.Length];
 		trails = new StandardMaterial3D[routes.Length];
 
@@ -115,7 +129,9 @@ public partial class SimulationController : Node3D
 		}
 
 		int totalCells = SweepRoute.Side * SweepRoute.Side;
-		progress.Text = $"Visited {visitedCells} / {totalCells}";
+		progress.Text =
+			$"Visited {visitedCells} / {totalCells}\n" +
+			$"Movement ticks: {nextIndex}";
 
 		nextIndex++;
 
