@@ -1,0 +1,11 @@
+[gd_scene format=3 uid="uid://20ywpw8awpva"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_uu6xs"]
+albedo_color = Color(0, 0, 0.7137255, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_nsd54"]
+material = SubResource("StandardMaterial3D_uu6xs")
+size = Vector3(1, 0.4, 1)
+
+[node name="Drone" type="MeshInstance3D" unique_id=1688903493]
+mesh = SubResource("BoxMesh_nsd54")

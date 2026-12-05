@@ -1,0 +1,25 @@
+[gd_scene format=3 uid="uid://ch5xybwu61bpy"]
+
+[ext_resource type="Script" uid="uid://uyiukigm5lat" path="res://scripts/SimulationController.cs" id="1_glv2v"]
+[ext_resource type="PackedScene" uid="uid://20ywpw8awpva" path="res://scenes/Drone.tscn" id="2_uu6xs"]
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_nsd54"]
+size = Vector2(100, 100)
+
+[node name="Main" type="Node3D" unique_id=571357075]
+script = ExtResource("1_glv2v")
+
+[node name="Ground" type="MeshInstance3D" parent="." unique_id=1003471029]
+mesh = SubResource("PlaneMesh_nsd54")
+
+[node name="Drone" parent="." unique_id=1688903493 instance=ExtResource("2_uu6xs")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4, 1, 0)
+
+[node name="Camera3D" type="Camera3D" parent="." unique_id=1116195263]
+transform = Transform3D(1, 0, 0, 0, -4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 18, 0)
+projection = 1
+current = true
+size = 110.0
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="." unique_id=849473920]
+transform = Transform3D(0.8660254, 0.43301272, -0.24999999, 0, 0.49999997, 0.86602545, 0.5, -0.75, 0.43301266, 0, 0, 0)

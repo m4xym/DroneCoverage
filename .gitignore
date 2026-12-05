@@ -1,0 +1,40 @@
+# Godot editor cache, generated translations, and local export credentials
+/sim/.godot/
+/sim/.import/
+/sim/.mono/
+/sim/.nomedia
+/sim/export.cfg
+/sim/export_credentials.cfg
+/sim/**/~*.dll
+/sim/**/*.translation
+/sim/**/*.tmp
+/sim/exports/
+mono_crash.*
+
+# .NET builds, publish outputs, and locally restored packages
+[Bb]in/
+[Oo]bj/
+artifacts/
+[Pp]ublish/
+packages/
+*.nupkg
+*.snupkg
+*.binlog
+
+# Test and coverage output
+[Tt]est[Rr]esult*/
+coverage.cobertura.xml
+coverage.opencover.xml
+*.coverage
+*.coveragexml
+
+# IDE caches and per-user settings
+.vs/
+_ReSharper*/
+*.suo
+*.user
+*.rsuser
+*.userprefs
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
