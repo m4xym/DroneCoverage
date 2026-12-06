@@ -11,7 +11,7 @@ dotnet test tests/DroneCoverage.Core.Tests/DroneCoverage.Core.Tests.csproj
 dotnet build DroneCoverage.slnx
 ```
 
-Import `sim/project.godot` in the Godot .NET editor and press **F5**. To configure a run, open `Main.tscn`, select the **Main** node, edit its Inspector properties, save, and run again.
+Open `sim/project.godot` in Godot .NET and press **F5**, or run `godot --path sim` from the repository root using the .NET-enabled executable. The project opens the survey settings menu. Choose **Start survey** to enter the map. Use **Space** to pause or resume, **+** and **−** to change playback speed, the mouse wheel to zoom, and middle-drag to pan.
 
 ## Planning modes
 
@@ -25,7 +25,7 @@ Import `sim/project.godot` in the Godot .NET editor and press **F5**. To configu
 
 ## Saved wall and grove scenario
 
-Press F5 to run the saved 20 × 12 field. The wall at column 9 has a passage at row 8. Three trees occupy (13,3), (14,3), and (14,4), leaving 226 survey cells. The drones start at (0,0) and (19,0). Drone2 stops at tick 10 and recovery is enabled. Press V to switch views. Compare the HUD with the ObstacleTreeWalk row in the experiment CSV.
+For the wall-and-grove example, open `sim/scenes/Main.tscn`, select the root, set **Map Layout** to **Wall With Gap**, and press **F6** to run that scene. The wall at column 9 has a passage at row 8. Three trees occupy (13,3), (14,3), and (14,4), leaving 226 survey cells. The drones start at (0,0) and (19,0). Drone2 stops at tick 10 and recovery is enabled. Press V to switch views. Compare the HUD with the ObstacleTreeWalk row in the experiment CSV.
 
 ## Reproduce a drone failure
 

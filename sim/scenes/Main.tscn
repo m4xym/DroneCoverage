@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://ch5xybwu61bpy"]
 
-[ext_resource type="Script" uid="uid://uyiukigm5lat" path="res://scripts/SimulationController.cs" id="1_glv2v"]
+[ext_resource type="Script" uid="uid://uyiukigm5lat" path="res://scripts/grid/SimulationController.cs" id="1_glv2v"]
 [ext_resource type="PackedScene" uid="uid://20ywpw8awpva" path="res://scenes/Drone.tscn" id="2_uu6xs"]
 
 [sub_resource type="PlaneMesh" id="PlaneMesh_nsd54"]

@@ -65,59 +65,59 @@ public static class ScenarioMap
         switch (layout)
         {
             case FieldLayout.SeededPassage:
-            {
-                if (width < 3 || height < 2)
-                    throw new ArgumentException("A passage requires at least 3 columns and 2 rows.");
-
-                // Every start remains on open ground regardless of the chosen gap.
-                var columns = Enumerable.Range(1, width - 2)
-                    .Where(column => !reserved.Any(start => start.Column == column))
-                    .ToArray();
-
-                if (columns.Length == 0)
                 {
-                    throw new ArgumentException(
-                        "The starts occupy every possible interior wall column.",
-                        nameof(starts));
-                }
+                    if (width < 3 || height < 2)
+                        throw new ArgumentException("A passage requires at least 3 columns and 2 rows.");
 
-                int wallColumn = columns[random.Next(columns.Length)];
-                int gapRow = random.Next(height);
-                var map = CreatePassage(width, height, wallColumn, gapRow, trees);
-                return new GeneratedField(map, trees);
-            }
+                    // Every start remains on open ground regardless of the chosen gap.
+                    var columns = Enumerable.Range(1, width - 2)
+                        .Where(column => !reserved.Any(start => start.Column == column))
+                        .ToArray();
+
+                    if (columns.Length == 0)
+                    {
+                        throw new ArgumentException(
+                            "The starts occupy every possible interior wall column.",
+                            nameof(starts));
+                    }
+
+                    int wallColumn = columns[random.Next(columns.Length)];
+                    int gapRow = random.Next(height);
+                    var map = CreatePassage(width, height, wallColumn, gapRow, trees);
+                    return new GeneratedField(map, trees);
+                }
 
             case FieldLayout.SeededWoodland:
-            {
-                if (width < 4 || height < 4)
-                    throw new ArgumentException("A woodland requires at least 4 columns and 4 rows.");
-
-                // Each candidate grove occupies a 2 × 2 block. A clear lane
-                // separates neighboring blocks, and the outside border stays open.
-                for (int row = 1; row + 2 < height; row += 3)
                 {
-                    for (int column = 1; column + 2 < width; column += 3)
+                    if (width < 4 || height < 4)
+                        throw new ArgumentException("A woodland requires at least 4 columns and 4 rows.");
+
+                    // Each candidate grove occupies a 2 × 2 block. A clear lane
+                    // separates neighboring blocks, and the outside border stays open.
+                    for (int row = 1; row + 2 < height; row += 3)
                     {
-                        if (random.Next(100) >= 65)
-                            continue;
-
-                        // Three trees in an L shape. Vary the missing corner.
-                        int opening = random.Next(4);
-
-                        for (int corner = 0; corner < 4; corner++)
+                        for (int column = 1; column + 2 < width; column += 3)
                         {
-                            var cell = new GridCell(
-                                column + corner % 2,
-                                row + corner / 2);
+                            if (random.Next(100) >= 65)
+                                continue;
 
-                            if (corner != opening && !reserved.Contains(cell))
-                                trees.Add(cell);
+                            // Three trees in an L shape. Vary the missing corner.
+                            int opening = random.Next(4);
+
+                            for (int corner = 0; corner < 4; corner++)
+                            {
+                                var cell = new GridCell(
+                                    column + corner % 2,
+                                    row + corner / 2);
+
+                                if (corner != opening && !reserved.Contains(cell))
+                                    trees.Add(cell);
+                            }
                         }
                     }
-                }
 
-                return new GeneratedField(new GridMap(width, height, trees), trees);
-            }
+                    return new GeneratedField(new GridMap(width, height, trees), trees);
+                }
 
             default:
                 throw new ArgumentException("Choose a seeded layout.", nameof(layout));

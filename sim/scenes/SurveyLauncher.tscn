@@ -1,8 +1,10 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=3 format=3]
 
-[ext_resource type="Script" path="res://scripts/survey_launcher.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/launcher/survey_launcher.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/launcher/survey_shortcuts.gd" id="2_shortcuts"]
 
 [node name="SurveyLauncher" type="Node"]
+script = ExtResource("2_shortcuts")
 
 [node name="Interface" type="CanvasLayer" parent="."]
 layer = 10

@@ -1,8 +1,8 @@
 [gd_scene format=3 uid="uid://ygkpkwyp8ksr"]
 
-[ext_resource type="PackedScene" uid="uid://ch5xybwu61bpy" path="res://Main.tscn" id="1_main"]
-[ext_resource type="Script" uid="uid://sgrwheu3v05y" path="res://scripts/SurveyFlight.cs" id="2_survey"]
-[ext_resource type="Script" uid="uid://dw5p4a7iykm1w" path="res://scripts/survey_camera_input.gd" id="3_5fobo"]
+[ext_resource type="PackedScene" uid="uid://ch5xybwu61bpy" path="res://scenes/Main.tscn" id="1_main"]
+[ext_resource type="Script" uid="uid://sgrwheu3v05y" path="res://scripts/survey/SurveyFlight.cs" id="2_survey"]
+[ext_resource type="Script" uid="uid://dw5p4a7iykm1w" path="res://scripts/survey/survey_camera_input.gd" id="3_5fobo"]
 
 [node name="SurveyFlight" unique_id=224797076 instance=ExtResource("1_main")]
 script = ExtResource("2_survey")

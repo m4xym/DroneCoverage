@@ -615,13 +615,19 @@ public partial class SurveyFlight : SimulationController
     {
         var trunk = new CylinderMesh
         {
-            TopRadius = 0.5f, BottomRadius = 0.8f, Height = 5f,
-            RadialSegments = 7, Material = Surface("#755438")
+            TopRadius = 0.5f,
+            BottomRadius = 0.8f,
+            Height = 5f,
+            RadialSegments = 7,
+            Material = Surface("#755438")
         };
         var canopy = new CylinderMesh
         {
-            TopRadius = 0f, BottomRadius = 3.4f, Height = 8f,
-            RadialSegments = 8, Material = Surface("#365d41")
+            TopRadius = 0f,
+            BottomRadius = 3.4f,
+            Height = 8f,
+            RadialSegments = 8,
+            Material = Surface("#365d41")
         };
         var wall = new BoxMesh
         {
