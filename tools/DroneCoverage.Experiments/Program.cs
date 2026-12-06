@@ -28,7 +28,7 @@ using var output = new StreamWriter(outputPath);
 output.WriteLine(
     "strategy,drone_count,failed_drone,failure_tick,recovery_enabled," +
     "recovery_start_tick,covered_at_recovery_start,covered_cells," +
-    "full_coverage_tick,finish_tick,total_moves");
+    "full_coverage_tick,finish_tick,total_moves,target_cells,failure_applied");
 
 foreach (var planner in planners)
 {
@@ -36,12 +36,12 @@ foreach (var planner in planners)
     const int failedDrone = 2;
     var routes = planner.Plan(droneCount);
 
-    WriteTrial(output, planner.Name, routes, 0, null, false);
+    WriteTrial(output, GridMap.Default, planner.Name, routes, 0, null, false);
 
     foreach (int failureTick in new[] { 0, 10, 20 })
     {
-        WriteTrial(output, planner.Name, routes, failedDrone, failureTick, false);
-        WriteTrial(output, planner.Name, routes, failedDrone, failureTick, true);
+        WriteTrial(output, GridMap.Default, planner.Name, routes, failedDrone, failureTick, false);
+        WriteTrial(output, GridMap.Default, planner.Name, routes, failedDrone, failureTick, true);
     }
 }
 
@@ -54,52 +54,32 @@ var starts = new[]
     new GridCell(0, 9)
 };
 
-WriteTrial(output, "VoronoiTreeWalk", VoronoiTreeWalkPlanner.Plan(starts),
+WriteTrial(output, GridMap.Default, "VoronoiTreeWalk", VoronoiTreeWalkPlanner.Plan(starts),
     0, null, false);
 
 // A fleet with no survivor provides a useful recovery edge case.
-WriteTrial(output, "ContiguousSweep", ContiguousSweepPlanner.Plan(1),
+WriteTrial(output, GridMap.Default, "ContiguousSweep", ContiguousSweepPlanner.Plan(1),
     1, 0, true);
 
-Console.WriteLine($"Wrote 16 scenarios to {Path.GetFullPath(outputPath)}");
+var grove = ScenarioMap.Create(20, 12, FieldLayout.WallWithGap,
+    new HashSet<GridCell> { new(13, 3), new(14, 3), new(14, 4) });
+var groveRoutes = ObstacleCoveragePlanner.Plan(grove, new GridCell[] { new(0, 0), new(19, 0) });
+WriteTrial(output, grove, "ObstacleTreeWalk", groveRoutes, 2, 10, true);
+
+Console.WriteLine($"Wrote 17 scenarios to {Path.GetFullPath(outputPath)}");
 
 static void WriteTrial(
     TextWriter output,
+    GridMap map,
     string strategy,
     GridCell[][] routes,
     int failedDrone,
     int? failureTick,
     bool recoveryEnabled)
 {
-    var sim = new FleetSimulation(routes);
-    int? recoveryStartTick = null;
-    int? coveredAtRecoveryStart = null;
-    bool failureApplied = false;
-
-    while (true)
-    {
-        // Tick zero is initial placement. At later ticks, the move for
-        // that tick has already happened, matching the Godot controller.
-        if (!failureApplied && failureTick == sim.Tick)
-        {
-            sim.FailDrone(failedDrone - 1);
-            failureApplied = true;
-        }
-
-        if (sim.IsFinished)
-        {
-            if (!recoveryEnabled || !sim.TryAssignRecovery())
-                break;
-
-            recoveryStartTick = sim.Tick;
-            coveredAtRecoveryStart = sim.CoveredCells;
-        }
-
-        sim.Advance();
-    }
-
-    if (failureTick.HasValue && !failureApplied)
-        throw new InvalidOperationException("The run ended before the scheduled failure.");
+    var run = new ScenarioRun(map, routes, failedDrone, failureTick, recoveryEnabled);
+    while (run.Advance()) { }
+    var sim = run.Fleet;
 
     output.WriteLine(string.Join(",",
         strategy,
@@ -107,12 +87,14 @@ static void WriteTrial(
         Number(failedDrone),
         Number(failureTick),
         recoveryEnabled ? "true" : "false",
-        Number(recoveryStartTick),
-        Number(coveredAtRecoveryStart),
+        Number(run.RecoveryStartTick),
+        Number(run.CoveredAtRecoveryStart),
         Number(sim.CoveredCells),
         Number(sim.FullCoverageTick),
         Number(sim.Tick),
-        Number(sim.TotalMoves)));
+        Number(sim.TotalMoves),
+        Number(sim.TargetCellCount),
+        run.FailureApplied ? "true" : "false"));
 }
 
 static string Number(int? value) =>

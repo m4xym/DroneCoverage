@@ -27,20 +27,27 @@ public static class VoronoiTreeWalkPlanner
         var visited = new HashSet<GridCell> { start };
         var route = new List<GridCell> { start };
 
-        void Explore(GridCell current)
+        var stack = new Stack<(GridCell Cell, IEnumerator<GridCell> Neighbors)>();
+        stack.Push((start, map.Neighbors(start).GetEnumerator()));
+
+        while (stack.TryPeek(out var frame))
         {
-            foreach (var next in map.Neighbors(current))
+            if (frame.Neighbors.MoveNext())
             {
+                var next = frame.Neighbors.Current;
                 if (owners[next.Column, next.Row] != owner || !visited.Add(next))
                     continue;
 
                 route.Add(next);
-                Explore(next);
-                route.Add(current);
+                stack.Push((next, map.Neighbors(next).GetEnumerator()));
+                continue;
             }
-        }
 
-        Explore(start);
+            frame.Neighbors.Dispose();
+            stack.Pop();
+            if (stack.TryPeek(out var parent))
+                route.Add(parent.Cell);
+        }
 
         if (visited.Count != territorySize)
         {

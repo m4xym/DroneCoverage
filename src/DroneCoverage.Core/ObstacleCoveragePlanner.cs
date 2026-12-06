@@ -11,7 +11,6 @@ public static class ObstacleCoveragePlanner
             throw new ArgumentException("Provide at least one starting cell.", nameof(starts));
 
         var queue = new Queue<GridCell>();
-        var owner = new Dictionary<GridCell, int>();
         var children = new Dictionary<GridCell, List<GridCell>>();
 
         for (int drone = 0; drone < starts.Count; drone++)
@@ -21,10 +20,9 @@ public static class ObstacleCoveragePlanner
             if (!map.IsTraversable(start))
                 throw new ArgumentException($"Invalid starting cell {start}.", nameof(starts));
 
-            if (!owner.TryAdd(start, drone))
+            if (!children.TryAdd(start, new List<GridCell>()))
                 throw new ArgumentException($"Duplicate starting cell {start}.", nameof(starts));
 
-            children.Add(start, new List<GridCell>());
             queue.Enqueue(start);
         }
 
@@ -32,7 +30,7 @@ public static class ObstacleCoveragePlanner
         {
             foreach (var next in map.Neighbors(cell))
             {
-                if (!owner.TryAdd(next, owner[cell]))
+                if (children.ContainsKey(next))
                     continue;
 
                 children[cell].Add(next);
@@ -41,9 +39,9 @@ public static class ObstacleCoveragePlanner
             }
         }
 
-        if (owner.Count != map.TraversableCellCount)
+        if (children.Count != map.TraversableCellCount)
         {
-            int unreachable = map.TraversableCellCount - owner.Count;
+            int unreachable = map.TraversableCellCount - children.Count;
             throw new InvalidOperationException(
                 $"{unreachable} traversable cells cannot be reached from any drone start.");
         }

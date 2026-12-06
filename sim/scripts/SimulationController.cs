@@ -16,12 +16,6 @@ public enum AllocationStrategy
     ObstacleTreeWalk = 4
 }
 
-public enum FieldLayout
-{
-    Open = 0,
-    WallWithGap = 1
-}
-
 public partial class SimulationController : Node3D
 {
     [Export(PropertyHint.Range, "1,64,1")]
@@ -67,8 +61,7 @@ public partial class SimulationController : Node3D
     private StandardMaterial3D[] trails = null!;
     private Label progress = null!;
     private Godot.Timer stepTimer = null!;
-    private FleetSimulation simulation = null!;
-    private string runStatus = "";
+    private ScenarioRun run = null!;
 
     public override void _Ready()
     {
@@ -81,7 +74,7 @@ public partial class SimulationController : Node3D
                 .Select(point => new GridCell(point.X, point.Y))
                 .ToHashSet();
 
-            var map = CreateMap(trees);
+            var map = ScenarioMap.Create(MapWidth, MapHeight, MapLayout, trees);
 
             fieldView = new CoverageFieldView { Name = "FieldView" };
             AddChild(fieldView);
@@ -114,14 +107,9 @@ public partial class SimulationController : Node3D
                 _ => throw new System.ArgumentOutOfRangeException(nameof(Strategy))
             };
 
-            if (FailedDroneNumber < 0 || FailedDroneNumber > routes.Length)
-            {
-                throw new System.ArgumentException(
-                    $"Choose a failed drone from 1 to {routes.Length}, or 0 for none.");
-            }
-
-            simulation = new FleetSimulation(map, routes);
-            CreateFleet(simulation.DroneCount);
+            run = new ScenarioRun(map, routes, FailedDroneNumber,
+                FailedDroneNumber == 0 ? null : FailureTick, EnableRecovery);
+            CreateFleet(run.Fleet.DroneCount);
         }
         catch (System.Exception error) when (
             error is System.ArgumentException or System.InvalidOperationException)
@@ -134,7 +122,7 @@ public partial class SimulationController : Node3D
         stepTimer.Timeout += AdvanceFleet;
         UpdateRun();
 
-        if (!simulation.IsFinished)
+        if (!run.Fleet.IsFinished)
             stepTimer.Start();
     }
 
@@ -145,40 +133,6 @@ public partial class SimulationController : Node3D
             fieldView?.ToggleCamera();
             GetViewport().SetInputAsHandled();
         }
-    }
-
-    private GridMap CreateMap(HashSet<GridCell> trees)
-    {
-        var blocked = new HashSet<GridCell>(trees);
-
-        if (MapLayout == FieldLayout.WallWithGap)
-        {
-            if (MapWidth < 3 || MapHeight < 2)
-            {
-                throw new System.ArgumentException(
-                    "The wall-with-gap layout requires at least 3 columns and 2 rows.");
-            }
-
-            int wallColumn = (MapWidth - 1) / 2;
-            int gapRow = 2 * MapHeight / 3;
-
-            for (int row = 0; row < MapHeight; row++)
-            {
-                var cell = new GridCell(wallColumn, row);
-
-                if (trees.Contains(cell))
-                {
-                    throw new System.ArgumentException(
-                        $"Tree {cell} overlaps the wall or its passage. " +
-                        "Place it on either side of the wall.");
-                }
-
-                if (row != gapRow)
-                    blocked.Add(cell);
-            }
-        }
-
-        return new GridMap(MapWidth, MapHeight, blocked);
     }
 
     private static Color TrailColor(int index) => index switch
@@ -210,20 +164,13 @@ public partial class SimulationController : Node3D
 
     private void AdvanceFleet()
     {
-        simulation.Advance();
+        run.Advance();
         UpdateRun();
     }
 
     private void UpdateRun()
     {
-        if (FailedDroneNumber > 0 && simulation.Tick == FailureTick)
-        {
-            simulation.FailDrone(FailedDroneNumber - 1);
-            runStatus = $"Drone{FailedDroneNumber} stopped at tick {simulation.Tick}";
-        }
-
-        if (simulation.IsFinished && EnableRecovery && simulation.TryAssignRecovery())
-            runStatus += $"\nRecovery assigned at tick {simulation.Tick}";
+        var simulation = run.Fleet;
 
         for (int i = 0; i < simulation.DroneCount; i++)
         {
@@ -240,8 +187,12 @@ public partial class SimulationController : Node3D
         if (simulation.FullCoverageTick is int tick)
             progress.Text += $"\nFull coverage at tick {tick}";
 
-        if (runStatus.Length > 0)
-            progress.Text += $"\n{runStatus}";
+        if (run.FailureApplied)
+            progress.Text += $"\nDrone{FailedDroneNumber} stopped at tick {FailureTick}";
+        if (run.FailureMissed)
+            progress.Text += $"\nRun ended before scheduled failure at tick {FailureTick}.";
+        if (run.RecoveryStartTick is int recoveryTick)
+            progress.Text += $"\nRecovery assigned at tick {recoveryTick}";
 
         if (simulation.IsFinished)
         {
