@@ -1,3 +1,5 @@
+#nullable enable
+
 using DroneCoverage.Core;
 using Godot;
 using System.Collections.Generic;

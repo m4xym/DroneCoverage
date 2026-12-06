@@ -32,6 +32,7 @@ var previous_mode := Node.PROCESS_MODE_INHERIT
 
 var dialog := PanelContainer.new()
 var toolbar := HBoxContainer.new()
+var pause_button := Button.new()
 var form := VBoxContainer.new()
 var notice := Label.new()
 var start_button := Button.new()
@@ -46,8 +47,10 @@ func _ready() -> void:
 	for item in preset.get_property_list():
 		metadata[String(item.name)] = item
 
-	dialog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(dialog)
+	dialog.set_anchors_and_offsets_preset(Control.PRESET_LEFT_WIDE)
+	resized.connect(fit_panel)
+	fit_panel()
 
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
@@ -87,17 +90,36 @@ func _ready() -> void:
 	configure_button(actions, Button.new(), "Restore scene defaults", restore_defaults)
 	resume_button.hide()
 
-	toolbar.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	toolbar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	toolbar.offset_right = -12
-	toolbar.offset_top = 12
 	add_child(toolbar)
+	toolbar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	toolbar.grow_horizontal = Control.GROW_DIRECTION_END
+	toolbar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	toolbar.offset_left = 12
+	toolbar.offset_right = 12
+	toolbar.offset_top = -12
+	toolbar.offset_bottom = -12
 
 	configure_button(toolbar, Button.new(), "Settings", open_settings)
+	configure_button(toolbar, pause_button, "Pause", toggle_pause)
 	configure_button(toolbar, Button.new(), "Restart", restart_run)
 	toolbar.hide()
 
 	write_form(defaults)
+
+
+func fit_panel() -> void:
+	dialog.offset_right = minf(440.0, size.x)
+
+
+func toggle_pause() -> void:
+	if not is_instance_valid(run):
+		return
+	if run.process_mode == Node.PROCESS_MODE_DISABLED:
+		run.process_mode = Node.PROCESS_MODE_INHERIT
+		pause_button.text = "Pause"
+	else:
+		run.process_mode = Node.PROCESS_MODE_DISABLED
+		pause_button.text = "Resume"
 
 
 func heading(title: String, size: int) -> void:
@@ -278,6 +300,7 @@ func launch(values: Dictionary) -> void:
 
 	run = next
 	applied = values.duplicate(true)
+	pause_button.text = "Pause"
 
 	var camera := run.get_node_or_null("Camera3D") as Camera3D
 	if camera:
@@ -302,6 +325,7 @@ func open_settings() -> void:
 	write_form(applied)
 	notice.text = ""
 	start_button.text = "Apply and restart"
+	resume_button.text = "Back to paused run" if previous_mode == Node.PROCESS_MODE_DISABLED else "Resume current run"
 	resume_button.show()
 	toolbar.hide()
 	dialog.show()

@@ -2,15 +2,20 @@
 
 [ext_resource type="PackedScene" uid="uid://ch5xybwu61bpy" path="res://Main.tscn" id="1_main"]
 [ext_resource type="Script" uid="uid://sgrwheu3v05y" path="res://scripts/SurveyFlight.cs" id="2_survey"]
+[ext_resource type="Script" uid="uid://dw5p4a7iykm1w" path="res://scripts/survey_camera_input.gd" id="3_5fobo"]
 
 [node name="SurveyFlight" unique_id=224797076 instance=ExtResource("1_main")]
 script = ExtResource("2_survey")
 SensorRadius = 9.0
 FlightSpeed = 0.0
 IncludeLandscapeFeatures = true
-MapWidth = 48
-MapHeight = 30
+MapWidth = 64
+MapHeight = 48
 MapLayout = 0
 TreeCells = Array[Vector2i]([])
-VoronoiStarts = Array[Vector2i]([Vector2i(0, 0), Vector2i(47, 0), Vector2i(0, 29)])
+DroneCount = 10
+VoronoiStarts = Array[Vector2i]([Vector2i(0, 0), Vector2i(16, 0), Vector2i(32, 0), Vector2i(48, 0), Vector2i(63, 0), Vector2i(0, 47), Vector2i(16, 47), Vector2i(32, 47), Vector2i(48, 47), Vector2i(63, 47)])
 FailedDroneNumber = 3
+
+[node name="CameraInput" type="Node3D" parent="Camera3D" parent_id_path=PackedInt32Array(1116195263) index="0" unique_id=123097738]
+script = ExtResource("3_5fobo")

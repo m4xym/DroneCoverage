@@ -13,7 +13,7 @@ public partial class SurveyFlight : SimulationController
     private const int Subdivision = SurveyLandscape.TilesPerCell;
     private const float CellSize = SurveyLandscape.CellSize;
     private const float TileSize = CellSize / Subdivision;
-    private const float FlightAltitude = 16f;
+    private const float FlightAltitude = 22f;
     private const float GroundBottom = -12f;
     private const int SensorLimit = 64;
 
@@ -206,7 +206,7 @@ public partial class SurveyFlight : SimulationController
                 if (IncludeLandscapeFeatures)
                     kind = template.GroundAt(TemplateCell(cell));
 
-                if (!baseMap.IsTraversable(cell))
+                if (kind != SurveyGround.Mountain && !baseMap.IsTraversable(cell))
                 {
                     if (trees.Contains(cell))
                     {
@@ -219,15 +219,8 @@ public partial class SurveyFlight : SimulationController
                     }
                 }
 
-                // Preserve the wall's actual crossing when terrain is overlaid.
-                if (MapLayout == FieldLayout.WallWithGap &&
-                    column == (MapWidth - 1) / 2 && baseMap.IsTraversable(cell))
-                {
-                    kind = SurveyGround.Open;
-                }
-
                 terrain[column, row] = kind;
-                if (kind != SurveyGround.Open)
+                if (kind == SurveyGround.Mountain)
                     blocked.Add(cell);
             }
         }
@@ -487,7 +480,8 @@ public partial class SurveyFlight : SimulationController
                 if (firstObserver[index] == observer || seenBySeveral[index])
                     continue;
 
-                if (terrain[x / Subdivision, y / Subdivision] != SurveyGround.Open)
+                var cell = new GridCell(x / Subdivision, y / Subdivision);
+                if (!navigation.IsTraversable(cell))
                     continue;
 
                 Vector2 center = TilePoint(x, y);
@@ -551,7 +545,7 @@ public partial class SurveyFlight : SimulationController
                 int column = x / Subdivision;
                 int row = y / Subdivision;
 
-                if (terrain[column, row] == SurveyGround.Open)
+                if (navigation.IsTraversable(new GridCell(column, row)))
                     surveyTiles.SetInstanceColor(
                         y * TileColumns + x, FleetColor(owners[column, row]).Darkened(0.32f));
             }
