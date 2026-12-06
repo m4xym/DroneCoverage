@@ -6,7 +6,8 @@ public enum AllocationStrategy
 {
 	RowBands = 0,
 	ContiguousSweep = 1,
-	VoronoiPreview = 2
+	VoronoiPreview = 2,
+	VoronoiTreeWalk = 3
 }
 
 public partial class SimulationController : Node3D
@@ -37,32 +38,50 @@ public partial class SimulationController : Node3D
 	private Label progress = null!;
 	private Godot.Timer stepTimer = null!;
 
+	private readonly System.Collections.Generic.HashSet<GridCell> covered = new();
+	private int totalMoves;
+	private int finalTick;
+	private int? coverageTick;
+
 	private int nextIndex;
-	private int visitedCells;
 
 	public override void _Ready()
 	{
-	progress = GetNode<Label>("Progress");
-	stepTimer = GetNode<Timer>("StepTimer");
-	CreateGrid();
+		progress = GetNode<Label>("Progress");
+		stepTimer = GetNode<Timer>("StepTimer");
+		CreateGrid();
 
-	if (Strategy == AllocationStrategy.VoronoiPreview)
-	{
-		ShowVoronoiPreview();
-		return;
-	}
+		if (Strategy == AllocationStrategy.VoronoiPreview)
+		{
+			ShowVoronoiPreview();
+			return;
+		}
 
-	routes = Strategy switch
-	{
-		AllocationStrategy.RowBands => RowBandPlanner.Plan(DroneCount),
-		AllocationStrategy.ContiguousSweep => ContiguousSweepPlanner.Plan(DroneCount),
-		_ => throw new System.ArgumentOutOfRangeException(nameof(Strategy))
-	};
+		try
+		{
+			routes = Strategy switch
+			{
+				AllocationStrategy.RowBands => RowBandPlanner.Plan(DroneCount),
+				AllocationStrategy.ContiguousSweep => ContiguousSweepPlanner.Plan(DroneCount),
+				AllocationStrategy.VoronoiTreeWalk => VoronoiTreeWalkPlanner.Plan(
+					VoronoiStarts.Select(p => new GridCell(p.X, p.Y)).ToArray()),
+				_ => throw new System.ArgumentOutOfRangeException(nameof(Strategy))
+			};
+		}
+		catch (System.Exception error) when (
+		error is System.ArgumentException or System.InvalidOperationException)
+		{
+			GetNode<Node3D>("Drone1").Hide();
+			progress.Text = $"Cannot plan routes\n{error.Message}";
+			return;
+		}
 
-	CreateFleet(routes.Length);
-	stepTimer.Timeout += AdvanceFleet;
-	stepTimer.Start();
-	AdvanceFleet();
+		finalTick = routes.Max(route => route.Length) - 1;
+
+		CreateFleet(routes.Length);
+		stepTimer.Timeout += AdvanceFleet;
+		stepTimer.Start();
+		AdvanceFleet();
 	}
 
 	private static Color TrailColor(int index)
@@ -140,24 +159,38 @@ public partial class SimulationController : Node3D
 
 	private void AdvanceFleet()
 	{
+		int tick = nextIndex;
+
 		for (int i = 0; i < drones.Length; i++)
 		{
-			if (nextIndex >= routes[i].Length)
+			if (tick >= routes[i].Length)
 				continue;
 
-			VisitCell(drones[i], routes[i][nextIndex], trails[i]);
-			visitedCells++;
+			GridCell cell = routes[i][tick];
+			VisitCell(drones[i], cell, trails[i]);
+			covered.Add(cell);
+
+			if (tick > 0)
+				totalMoves++;
 		}
 
 		int totalCells = SweepRoute.Side * SweepRoute.Side;
+
+		if (covered.Count == totalCells && coverageTick is null)
+			coverageTick = tick;
+
 		progress.Text =
-			$"Visited {visitedCells} / {totalCells}\n" +
-			$"Movement ticks: {nextIndex}";
+			$"Visited {covered.Count} / {totalCells}\n" +
+			$"Movement ticks: {tick}\n" +
+			$"Fleet moves: {totalMoves}";
+
+		if (coverageTick.HasValue)
+			progress.Text += $"\nFull coverage at tick {coverageTick.Value}";
+
+		if (tick == finalTick)
+			stepTimer.Stop();
 
 		nextIndex++;
-
-		if (visitedCells == totalCells)
-			stepTimer.Stop();
 	}
 
 	private void VisitCell(Node3D drone, GridCell cell, StandardMaterial3D trail)

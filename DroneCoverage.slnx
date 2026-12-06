@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/sim/">
+    <Project Path="sim/DroneCoverage.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/DroneCoverage.Core/DroneCoverage.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/DroneCoverage.Core.Tests/DroneCoverage.Core.Tests.csproj" />
+  </Folder>
+</Solution>
