@@ -51,6 +51,32 @@ public partial class SimulationController : Node3D
     [Export(PropertyHint.Range, "0,100,1")]
     public int FailedDroneNumber { get; set; }
 
+    [Export]
+    public int[] FailedDroneNumbers { get; set; } = System.Array.Empty<int>();
+
+    [Export]
+    public int[] FailureTicks { get; set; } = System.Array.Empty<int>();
+
+    protected ScenarioRun CreateRun(GridMap map, GridCell[][] routes)
+    {
+        var numbers = FailedDroneNumbers;
+        if (numbers.Length == 0 && FailedDroneNumber != 0)
+            numbers = new[] { FailedDroneNumber };
+        if (FailureTicks.Length != 0 && FailureTicks.Length != numbers.Length)
+            throw new System.ArgumentException("Provide one failure tick per selected drone.");
+        var schedule = numbers.Select((number, i) =>
+            new DroneFailure(number, FailureTicks.Length == 0 ? FailureTick : FailureTicks[i])).ToArray();
+        return new ScenarioRun(map, routes, schedule, EnableRecovery);
+    }
+
+    protected string FailureMessage(ScenarioRun scenario)
+    {
+        var events = scenario.Failures.Where(f => scenario.Fleet.IsFailed(f.DroneNumber - 1) || scenario.FailureMissed);
+        return string.Join(", ", events.Select(f => scenario.Fleet.IsFailed(f.DroneNumber - 1)
+            ? $"Drone {f.DroneNumber} failed at tick {f.Tick}"
+            : $"Drone {f.DroneNumber} missed tick {f.Tick} (run ended)"));
+    }
+
     [Export(PropertyHint.Range, "0,200,1")]
     public int FailureTick { get; set; } = 10;
 
@@ -105,12 +131,7 @@ public partial class SimulationController : Node3D
                 _ => throw new System.ArgumentOutOfRangeException(nameof(Strategy))
             };
 
-            run = new ScenarioRun(
-                field.Map,
-                routes,
-                FailedDroneNumber,
-                FailedDroneNumber == 0 ? null : FailureTick,
-                EnableRecovery);
+            run = CreateRun(field.Map, routes);
 
             CreateFleet(run.Fleet.DroneCount);
         }
@@ -210,11 +231,8 @@ public partial class SimulationController : Node3D
         if (simulation.FullCoverageTick is int tick)
             progress.Text += $"\nFull coverage at tick {tick}";
 
-        if (run.FailureApplied)
-            progress.Text += $"\nDrone{FailedDroneNumber} stopped at tick {FailureTick}";
-
-        if (run.FailureMissed)
-            progress.Text += $"\nRun ended before scheduled failure at tick {FailureTick}.";
+        if (run.FailureApplied || run.FailureMissed)
+            progress.Text += "\n" + FailureMessage(run);
 
         if (run.RecoveryStartTick is int recoveryTick)
             progress.Text += $"\nRecovery assigned at tick {recoveryTick}";

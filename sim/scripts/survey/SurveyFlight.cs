@@ -85,6 +85,9 @@ public partial class SurveyFlight : SimulationController
             if (MapWidth < 1 || MapHeight < 1 || tickDuration <= 0)
                 throw new ArgumentException("Map dimensions and tick duration must be positive.");
 
+            if (VoronoiStarts.Count == 0)
+                VoronoiStarts = MakeRandomStarts();
+
             GridCell[] starts = VoronoiStarts
                 .Select(p => new GridCell(p.X, p.Y))
                 .ToArray();
@@ -104,9 +107,7 @@ public partial class SurveyFlight : SimulationController
             GridCell[][] routes = PlanSurveyRoutes(starts);
             ValidateFleetSize(routes.Length);
 
-            surveyRun = new ScenarioRun(
-                navigation, routes, FailedDroneNumber,
-                FailedDroneNumber == 0 ? null : FailureTick, EnableRecovery);
+            surveyRun = CreateRun(navigation, routes);
 
             CreateAircraft(routes.Select(route => route[0]).ToArray());
 
@@ -186,6 +187,58 @@ public partial class SurveyFlight : SimulationController
             FitSurveyCamera();
             GetViewport().SetInputAsHandled();
         }
+    }
+
+    // Called on a detached scene by the setup form, and on direct scene launch.
+    public string RandomizeStarts()
+    {
+        try
+        {
+            VoronoiStarts = MakeRandomStarts();
+            return "";
+        }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+        {
+            return error.Message;
+        }
+    }
+
+    private Godot.Collections.Array<Vector2I> MakeRandomStarts()
+    {
+        ValidateFleetSize(DroneCount);
+        var open = new GridMap(MapWidth, MapHeight);
+        var cells = open.TraversableCells()
+            .Where(cell => !IncludeLandscapeFeatures || template.GroundAt(TemplateCell(cell)) != SurveyGround.Mountain)
+            .ToArray();
+        if (cells.Length < DroneCount)
+            throw new ArgumentException($"Only {cells.Length} eligible starts for {DroneCount} drones.");
+
+        if (MapLayout == FieldLayout.SeededPassage)
+        {
+            if (MapWidth < 3 || MapHeight < 2)
+                throw new ArgumentException("A passage requires at least 3 columns and 2 rows.");
+            var wallColumns = Enumerable.Range(1, MapWidth - 2)
+                .Where(x => cells.Length - cells.Count(cell => cell.Column == x) >= DroneCount).ToArray();
+            if (wallColumns.Length == 0)
+                throw new ArgumentException("The passage needs an interior column without starting drones.");
+            int reserved = wallColumns[Random.Shared.Next(wallColumns.Length)];
+            cells = cells.Where(cell => cell.Column != reserved).ToArray();
+        }
+
+        for (int attempt = 0; attempt < 32; attempt++)
+        {
+            Random.Shared.Shuffle(cells);
+            var starts = cells[..DroneCount];
+            if (Strategy == AllocationStrategy.VoronoiTreeWalk)
+            {
+                // A narrow discrete Euclidean region can be disconnected at a corner.
+                try { VoronoiTreeWalkPlanner.Plan(open, starts); }
+                catch (InvalidOperationException) { continue; }
+            }
+            return new Godot.Collections.Array<Vector2I>(
+                starts.Select(cell => new Vector2I(cell.Column, cell.Row)).ToArray());
+        }
+        throw new InvalidOperationException("Could not draw connected Voronoi regions. Try randomizing again.");
     }
 
     private void BuildNavigation(GridCell[] starts)
@@ -310,6 +363,15 @@ public partial class SurveyFlight : SimulationController
                 throw new ArgumentOutOfRangeException(nameof(Strategy));
         }
 
+        if (Strategy is AllocationStrategy.RowBands or AllocationStrategy.ContiguousSweep)
+        {
+            ValidateStarts(starts);
+            if (starts.Length != DroneCount)
+                throw new ArgumentException("Supply one start per sweep drone, or clear Drone starts for automatic positioning.");
+            return preferred.Select((route, i) =>
+                navigation.ConnectRoute(route.Prepend(starts[i]).ToArray())).ToArray();
+        }
+
         return preferred.Select(navigation.ConnectRoute).ToArray();
     }
 
@@ -387,12 +449,9 @@ public partial class SurveyFlight : SimulationController
         for (int i = 0; i < aircraft.Length; i++)
             scanning[i] = !fleet.IsFailed(i);
 
-        if (run.FailureApplied)
-            eventText = $"Drone{FailedDroneNumber} stopped at tick {FailureTick}";
-
+        eventText = (run.FailureApplied || run.FailureMissed) ? FailureMessage(run) : "";
         if (run.RecoveryStartTick is int recoveryTick)
-            eventText = $"Drone{FailedDroneNumber} stopped at tick {FailureTick}" +
-                $"    |    Recovery started at tick {recoveryTick}";
+            eventText += $"    |    Recovery started at tick {recoveryTick}";
 
         inFlight = !fleet.IsFinished;
         UpdateHud();
@@ -667,10 +726,14 @@ public partial class SurveyFlight : SimulationController
         Cell("Buildings");
         foreach (var kind in TerrainColumns)
             Cell(kind.ToString());
+        var failureTicks = run.Failures.ToDictionary(f => f.DroneNumber, f => f.Tick);
         for (int drone = 0; drone < fleet.DroneCount; drone++)
         {
             Cell((drone + 1).ToString());
-            Cell(fleet.IsFailed(drone) ? "Failed" : "Finished");
+            string status = "Finished";
+            if (failureTicks.TryGetValue(drone + 1, out int tick))
+                status = fleet.IsFailed(drone) ? $"Failed at tick {tick}" : $"Finished before tick {tick}";
+            Cell(status);
             Cell($"{observations.ObservedTiles(drone):N0}");
             Cell(observations.BuildingCount(drone).ToString());
             foreach (var kind in TerrainColumns)

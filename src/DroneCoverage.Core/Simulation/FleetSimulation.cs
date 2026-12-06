@@ -6,6 +6,7 @@ public sealed class FleetSimulation
     private readonly List<GridCell>[] routes;
     private readonly int[] cursors;
     private readonly bool[] failed;
+    private readonly List<HashSet<GridCell>> abandonedAreas = new();
     private readonly HashSet<GridCell> covered = new();
 
     public int Tick { get; private set; }
@@ -79,7 +80,17 @@ public sealed class FleetSimulation
 
     public bool IsFailed(int drone) => failed[drone];
 
-    public void FailDrone(int drone) => failed[drone] = true;
+    public void FailDrone(int drone)
+    {
+        if (failed[drone])
+            return;
+
+        failed[drone] = true;
+        var abandoned = routes[drone].Skip(cursors[drone] + 1).ToHashSet();
+        abandoned.ExceptWith(covered);
+        if (abandoned.Count > 0)
+            abandonedAreas.Add(abandoned);
+    }
 
     public bool Advance()
     {
@@ -113,41 +124,68 @@ public sealed class FleetSimulation
 
     public bool TryAssignRecovery()
     {
-        if (!IsFinished || FullCoverageTick.HasValue)
+        if (FullCoverageTick.HasValue)
             return false;
 
-        var remaining = map.TraversableCells()
-            .Where(cell => !covered.Contains(cell))
-            .ToHashSet();
+        // Preserve end-of-route cleanup for custom plans with unassigned cells.
+        if (abandonedAreas.Count == 0 && IsFinished)
+            abandonedAreas.Add(map.TraversableCells().Where(cell => !covered.Contains(cell)).ToHashSet());
 
-        int helper = -1;
-        GridCell[]? path = null;
+        if (abandonedAreas.Count == 0)
+            return false;
 
-        for (int drone = 0; drone < DroneCount; drone++)
+        var idle = Enumerable.Range(0, DroneCount)
+            .Where(i => !failed[i] && !CanMove(i)).ToList();
+        if (idle.Count == 0)
+            return false;
+
+        var reserved = new HashSet<GridCell>(covered);
+        for (int i = 0; i < DroneCount; i++)
+            if (CanMove(i))
+                reserved.UnionWith(routes[i].Skip(cursors[i] + 1));
+
+        bool assigned = false;
+        while (idle.Count > 0)
         {
-            if (failed[drone])
-                continue;
+            foreach (var area in abandonedAreas)
+                area.ExceptWith(reserved);
+            abandonedAreas.RemoveAll(area => area.Count == 0);
 
-            var candidate = RecoveryPlanner.PathToNearest(
-                map, Position(drone), remaining);
-
-            if (candidate is not null && (path is null || candidate.Length < path.Length))
+            int helper = -1;
+            HashSet<GridCell>? work = null;
+            GridCell[]? shortest = null;
+            foreach (int drone in idle)
             {
-                helper = drone;
-                path = candidate;
+                foreach (var area in abandonedAreas)
+                {
+                    var path = RecoveryPlanner.PathToNearest(map, Position(drone), area);
+                    if (path != null && (shortest == null || path.Length < shortest.Length))
+                    {
+                        helper = drone;
+                        work = area;
+                        shortest = path;
+                    }
+                }
             }
+
+            if (shortest == null || work == null)
+                break;
+
+            // Reserve the helper's full route before matching the next idle drone.
+            var leg = shortest;
+            while (leg is { Length: > 0 })
+            {
+                routes[helper].AddRange(leg);
+                reserved.UnionWith(leg);
+                work.ExceptWith(leg);
+                leg = RecoveryPlanner.PathToNearest(map, leg[^1], work);
+            }
+            if (work.Count == 0)
+                abandonedAreas.Remove(work);
+            idle.Remove(helper);
+            assigned = true;
         }
 
-        if (path is null)
-            return false;
-
-        while (path is { Length: > 0 })
-        {
-            routes[helper].AddRange(path);
-            remaining.ExceptWith(path);
-            path = RecoveryPlanner.PathToNearest(map, path[^1], remaining);
-        }
-
-        return true;
+        return assigned;
     }
 }

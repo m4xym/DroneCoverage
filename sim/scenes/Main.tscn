@@ -15,7 +15,7 @@ TreeCells = Array[Vector2i]([Vector2i(13, 3), Vector2i(14, 3), Vector2i(14, 4)])
 DroneCount = 3
 Strategy = 4
 VoronoiStarts = Array[Vector2i]([Vector2i(0, 0), Vector2i(19, 0)])
-FailedDroneNumber = 2
+FailedDroneNumbers = PackedInt32Array(2)
 EnableRecovery = true
 
 [node name="Ground" type="MeshInstance3D" parent="." unique_id=1003471029]

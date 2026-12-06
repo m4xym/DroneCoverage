@@ -9,7 +9,7 @@ const GROUPS := {
 	],
 	"Fleet": [
 		"Strategy", "DroneCount", "VoronoiStarts",
-		"FailedDroneNumber", "FailureTick", "EnableRecovery",
+		"FailedDroneNumbers", "FailureTick", "EnableRecovery",
 	],
 	"Flight and camera": ["SensorRadius", "FlightSpeed", "StartAngled"],
 }
@@ -17,7 +17,8 @@ const GROUPS := {
 const LABELS := {
 	"TreeCells": "Tree cells (x,y)",
 	"VoronoiStarts": "Drone starts (x,y)",
-	"FailedDroneNumber": "Failed drone (0 = none)",
+	"FailedDroneNumbers": "Failures (drone@tick)",
+	"FailureTick": "Default tick / random max",
 	"FlightSpeed": "Speed (0 = scene timer)",
 }
 
@@ -26,15 +27,18 @@ const COORDINATES := ["TreeCells", "VoronoiStarts"]
 var fields := {}
 var defaults := {}
 var applied := {}
+var applied_random_positions := false
 
 var run: Node
 var previous_mode := Node.PROCESS_MODE_INHERIT
 
 var dialog := PanelContainer.new()
-var toolbar := HBoxContainer.new()
+var toolbar := HFlowContainer.new()
+var generated_positions := ""
 var pause_button := Button.new()
 var form := VBoxContainer.new()
 var notice := Label.new()
+var random_failure_count := LineEdit.new()
 var start_button := Button.new()
 var resume_button := Button.new()
 
@@ -77,6 +81,7 @@ func _ready() -> void:
 			defaults[key] = preset.get(key)
 			add_field(key, metadata[key])
 
+	defaults.FailureTicks = preset.FailureTicks
 	preset.free()
 
 	form.add_child(notice)
@@ -91,11 +96,11 @@ func _ready() -> void:
 	resume_button.hide()
 
 	add_child(toolbar)
-	toolbar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+	toolbar.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	toolbar.grow_horizontal = Control.GROW_DIRECTION_END
 	toolbar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	toolbar.offset_left = 12
-	toolbar.offset_right = 12
+	toolbar.offset_right = -12
 	toolbar.offset_top = -12
 	toolbar.offset_bottom = -12
 
@@ -105,6 +110,73 @@ func _ready() -> void:
 	toolbar.hide()
 
 	write_form(defaults)
+	for key in ["MapWidth", "MapHeight", "DroneCount"]:
+		fields[key].value_changed.connect(invalidate_generated_positions)
+	for key in ["MapLayout", "Strategy"]:
+		fields[key].item_selected.connect(invalidate_generated_positions)
+	fields.IncludeLandscapeFeatures.toggled.connect(invalidate_generated_positions)
+
+
+func invalidate_generated_positions(_value: Variant) -> void:
+	if generated_positions != "" and fields.VoronoiStarts.text == generated_positions:
+		fields.VoronoiStarts.clear()
+	generated_positions = ""
+
+
+func randomize_positions() -> void:
+	var preset := SURVEY.instantiate()
+	preset.MapWidth = int(fields.MapWidth.value)
+	preset.MapHeight = int(fields.MapHeight.value)
+	preset.DroneCount = int(fields.DroneCount.value)
+	preset.MapLayout = fields.MapLayout.get_selected_id()
+	preset.Strategy = fields.Strategy.get_selected_id()
+	preset.IncludeLandscapeFeatures = fields.IncludeLandscapeFeatures.button_pressed
+	var error: String = preset.RandomizeStarts()
+	if error.is_empty():
+		generated_positions = format_coordinates(preset.VoronoiStarts)
+		fields.VoronoiStarts.text = generated_positions
+	notice.text = error
+	preset.free()
+
+
+func randomize_failures() -> void:
+	var fleet_size := int(fields.DroneCount.value)
+	# For a manually positioned tree walk or preview, the start list defines the fleet.
+	var starts := String(fields.VoronoiStarts.text).strip_edges()
+	if fields.Strategy.get_selected_id() >= 2 and not starts.is_empty():
+		fleet_size = starts.split(";").size()
+	var requested := random_failure_count.text.strip_edges()
+	if not requested.is_empty() and (not requested.is_valid_int() or int(requested) < 0 or int(requested) > fleet_size):
+		notice.text = "Choose a failure count between 0 and %d." % fleet_size
+		return
+	var count := randi_range(0, fleet_size) if requested.is_empty() else int(requested)
+	var ids := range(1, fleet_size + 1)
+	ids.shuffle()
+	ids.resize(count)
+	ids.sort()
+	var pool := range(int(fields.FailureTick.value) + 1)
+	var ticks := PackedInt32Array()
+	for i in range(count):
+		var slot := i % pool.size()
+		if slot == 0:
+			pool.shuffle()
+		ticks.append(pool[slot])
+	fields.FailedDroneNumbers.text = format_failures(ids, ticks)
+	notice.text = ""
+
+
+func format_failures(ids: PackedInt32Array, ticks: PackedInt32Array) -> String:
+	var labels := PackedStringArray()
+	for i in range(ids.size()):
+		labels.append("%d@%d" % [ids[i], ticks[i]] if i < ticks.size() else str(ids[i]))
+	return ", ".join(labels)
+
+
+func format_coordinates(points: Array) -> String:
+	var entries := PackedStringArray()
+	for p: Vector2i in points:
+		entries.append("%d,%d" % [p.x, p.y])
+	return "; ".join(entries)
 
 
 func fit_panel() -> void:
@@ -151,9 +223,15 @@ func add_field(key: String, info: Dictionary) -> void:
 
 	var editor: Control
 
-	if key in COORDINATES:
+	if key == "FailedDroneNumbers":
 		var line := LineEdit.new()
-		line.placeholder_text = "0,0; 47,0; 0,29"
+		line.placeholder_text = "1@5, 3@20, 4"
+		line.tooltip_text = "Use drone@tick. A bare drone ID uses the default tick. Leave blank for no failures."
+		editor = line
+
+	elif key in COORDINATES:
+		var line := LineEdit.new()
+		line.placeholder_text = "Automatic (one per drone)" if key == "VoronoiStarts" else "0,0; 47,0; 0,29"
 		line.tooltip_text = "Separate coordinate pairs with a semicolon."
 		editor = line
 
@@ -194,18 +272,25 @@ func add_field(key: String, info: Dictionary) -> void:
 	editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(editor)
 	fields[key] = editor
+	if key == "VoronoiStarts":
+		configure_button(form, Button.new(), "Randomize positions", randomize_positions)
+	elif key == "FailedDroneNumbers":
+		var choices := HBoxContainer.new()
+		form.add_child(choices)
+		random_failure_count.placeholder_text = "Count (blank = random)"
+		random_failure_count.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		choices.add_child(random_failure_count)
+		configure_button(choices, Button.new(), "Randomize failures", randomize_failures)
 
 
 func write_form(values: Dictionary) -> void:
+	generated_positions = ""
 	for key in fields:
 		var editor: Control = fields[key]
 		var value: Variant = values[key]
 
 		if editor is LineEdit:
-			var entries := PackedStringArray()
-			for p: Vector2i in value:
-				entries.append("%d,%d" % [p.x, p.y])
-			editor.text = "; ".join(entries)
+			editor.text = format_failures(value, values.FailureTicks) if key == "FailedDroneNumbers" else format_coordinates(value)
 
 		elif editor is CheckBox:
 			editor.button_pressed = value
@@ -223,7 +308,31 @@ func read_form() -> Dictionary:
 	for key in fields:
 		var editor: Control = fields[key]
 
-		if editor is LineEdit:
+		if key == "FailedDroneNumbers":
+			var ids := PackedInt32Array()
+			var ticks := PackedInt32Array()
+			var explicit_ticks := false
+			if not editor.text.strip_edges().is_empty():
+				for entry: String in editor.text.split(","):
+					var parts := entry.split("@")
+					var id_text := parts[0].strip_edges()
+					if not id_text.is_valid_int() or int(id_text) < 1 or int(id_text) > 64:
+						notice.text = "Enter comma-separated drone IDs from 1 to 64, or leave the list blank."
+						return {}
+					var tick := int(fields.FailureTick.value)
+					if parts.size() > 1:
+						var tick_text := parts[1].strip_edges()
+						if parts.size() != 2 or not tick_text.is_valid_int() or int(tick_text) < 0 or int(tick_text) > 2147483647:
+							notice.text = "Use drone@tick with a nonnegative 32-bit tick."
+							return {}
+						tick = int(tick_text)
+						explicit_ticks = true
+					ids.append(int(id_text))
+					ticks.append(tick)
+			values.FailureTicks = ticks if explicit_ticks else PackedInt32Array()
+			values[key] = ids
+
+		elif editor is LineEdit:
 			var points: Array[Vector2i] = []
 
 			if not editor.text.strip_edges().is_empty():
@@ -270,10 +379,10 @@ func apply_form() -> void:
 	var values := read_form()
 
 	if not values.is_empty():
-		launch(values)
+		launch(values, values.VoronoiStarts.is_empty() or fields.VoronoiStarts.text == generated_positions)
 
 
-func launch(values: Dictionary) -> void:
+func launch(values: Dictionary, random_positions: bool) -> void:
 	var next := SURVEY.instantiate()
 	for key in values:
 		next.set(key, values[key])
@@ -299,7 +408,9 @@ func launch(values: Dictionary) -> void:
 		run.queue_free()
 
 	run = next
+	applied_random_positions = random_positions
 	applied = values.duplicate(true)
+	applied.VoronoiStarts = next.VoronoiStarts.duplicate()
 	pause_button.text = "Pause"
 
 	var camera := run.get_node_or_null("Camera3D") as Camera3D
@@ -312,7 +423,7 @@ func launch(values: Dictionary) -> void:
 
 func restart_run() -> void:
 	if not applied.is_empty():
-		launch(applied)
+		launch(applied, applied_random_positions)
 
 
 func open_settings() -> void:
@@ -323,6 +434,8 @@ func open_settings() -> void:
 	run.process_mode = Node.PROCESS_MODE_DISABLED
 
 	write_form(applied)
+	if applied_random_positions:
+		generated_positions = fields.VoronoiStarts.text
 	notice.text = ""
 	start_button.text = "Apply and restart"
 	resume_button.text = "Back to paused run" if previous_mode == Node.PROCESS_MODE_DISABLED else "Resume current run"

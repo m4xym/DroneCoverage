@@ -29,15 +29,17 @@ For the wall-and-grove example, open `sim/scenes/Main.tscn`, select the root, se
 
 ## Reproduce a drone failure
 
-Set **Map Width** and **Map Height** to 10, select **Open** for **Map Layout**, and empty **Tree Cells**. Choose **Contiguous Sweep**, set **Drone Count** to 3, **Failed Drone Number** to 2, and **Failure Tick** to 10. A failure at tick 10 takes effect after the tenth move. Use drone number 0 for a baseline without failure.
+Set **Map Width** and **Map Height** to 10, select **Open** for **Map Layout**, and empty **Tree Cells**. Choose **Contiguous Sweep**, set **Drone Count** to 3, **Failed Drone Numbers** to [2], and **Failure Tick** to 10. A failure at tick 10 takes effect after the tenth move. Clear the failed drone list for a baseline without failure.
 
 | Trial | Expected outcome |
 |---|---|
 | No failure | 100 cells covered at tick 33 with 97 fleet moves. |
 | Drone2 fails, recovery off | 78 cells covered at tick 33 with 75 fleet moves. |
-| Drone2 fails, recovery on | The same 78 cells are covered at tick 33. A surviving drone then takes over the remaining 22 cells. |
+| Drone2 fails, recovery on | An idle surviving drone takes over unfinished cells and the fleet reaches full coverage. |
 
-Recovery begins after surviving drones finish their original routes. The simulation chooses a helper closest to an uncovered cell by shortest legal travel distance, extends its route, and counts recovered cells as the helper reaches them.
+In Survey setup, enter comma-separated failures as `drone@tick`, for example `2@10, 4@35`. A bare ID uses **Default tick / random max**. An empty list disables failures. **Randomize failures** draws distinct drones and assigns ticks from zero through that maximum. It draws ticks without replacement until the range is exhausted. Enter a count for an exact-size draw, or leave the count blank to randomize the count as well. Restart replays the applied schedule. Tick zero is spawn time. Failures sharing a tick are processed together before recovery assignments. If the flight ends early, the summary identifies missed failures.
+
+With recovery enabled, a survivor that has finished its route can take over on the failure tick. If all survivors are busy, assignment happens when the first one finishes. For multiple abandoned areas, the simulator matches idle survivors to the closest unclaimed work by shortest traversable path. It excludes visited cells and cells still scheduled on a healthy route. Other drones continue their surveys.
 
 ## Export experiments
 
@@ -66,7 +68,7 @@ The runner writes 17 trials covering row bands and contiguous sweeps, paired fai
 
 ## Survey statistics and matched planner experiments
 
-In Survey Flight, press **N** to cycle through drones. The HUD divides the selected drone's unique observed tiles of each terrain category by all eligible tiles of that category. An absent or entirely ineligible category displays N/A. Buildings appear as a distinct count. When the flight ends, the in-scene summary shows fleet totals and one row per drone. Use **Back to map** to dismiss the summary and **S** to reopen it. The default ten Voronoi starts are staggered across the map and can be edited in Survey setup. A building counts when the swept sensor disk touches its ground-floor footprint, including at spawn. Each rendered building counts once per observer. Wall segments are separate landmarks and do not count as buildings.
+In Survey Flight, press **N** to cycle through drones. The HUD divides the selected drone's unique observed tiles of each terrain category by all eligible tiles of that category. An absent or entirely ineligible category displays N/A. Buildings appear as a distinct count. When the flight ends, the in-scene summary shows fleet totals and one row per drone. Use **Back to map** to dismiss the summary and **S** to reopen it. Leave Drone starts blank to choose a distinct random surveyable tile for each drone at launch, or click **Randomize positions** to preview and edit the coordinates. Restart replays the applied positions. In Survey Flight, sweep drones travel from their starts to the assigned sweep. The standalone window can be resized by dragging its border. A building counts when the swept sensor disk touches its ground-floor footprint, including at spawn. Each rendered building counts once per observer. Wall segments are separate landmarks and do not count as buildings.
 
 From the repository root, run the matched grid benchmark and render its plots (Python with Matplotlib installed).
 
