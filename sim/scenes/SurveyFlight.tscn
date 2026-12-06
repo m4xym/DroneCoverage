@@ -1,24 +1,16 @@
 [gd_scene format=3 uid="uid://ygkpkwyp8ksr"]
 
-[ext_resource type="Script" uid="uid://sgrwheu3v05y" path="res://scripts/SurveyFlight.cs" id="1_flight"]
+[ext_resource type="PackedScene" uid="uid://ch5xybwu61bpy" path="res://Main.tscn" id="1_main"]
+[ext_resource type="Script" uid="uid://sgrwheu3v05y" path="res://scripts/SurveyFlight.cs" id="2_survey"]
 
-[node name="SurveyFlight" type="Node3D" unique_id=893102141]
-script = ExtResource("1_flight")
-Strategy = 3
-
-[node name="Camera3D" type="Camera3D" parent="." unique_id=275416349]
-current = true
-
-[node name="Sun" type="DirectionalLight3D" parent="." unique_id=2061407366]
-transform = Transform3D(0.8660254, 0.43301272, -0.24999999, 0, 0.49999997, 0.86602545, 0.5, -0.75, 0.43301266, 0, 0, 0)
-light_energy = 1.25
-
-[node name="HUD" type="CanvasLayer" parent="." unique_id=670842269]
-
-[node name="Progress" type="Label" parent="HUD" unique_id=433435983]
-offset_left = 16.0
-offset_top = 12.0
-theme_override_colors/font_color = Color(1, 1, 1, 1)
-theme_override_colors/font_outline_color = Color(0.08, 0.1, 0.12, 1)
-theme_override_constants/outline_size = 5
-theme_override_font_sizes/font_size = 18
+[node name="SurveyFlight" unique_id=224797076 instance=ExtResource("1_main")]
+script = ExtResource("2_survey")
+SensorRadius = 9.0
+FlightSpeed = 0.0
+IncludeLandscapeFeatures = true
+MapWidth = 48
+MapHeight = 30
+MapLayout = 0
+TreeCells = Array[Vector2i]([])
+VoronoiStarts = Array[Vector2i]([Vector2i(0, 0), Vector2i(47, 0), Vector2i(0, 29)])
+FailedDroneNumber = 3
