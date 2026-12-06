@@ -2,18 +2,27 @@ namespace DroneCoverage.Core;
 
 public static class VoronoiPartition
 {
-    public static int[,] AssignOwners(IReadOnlyList<GridCell> starts)
+    public static int[,] AssignOwners(IReadOnlyList<GridCell> starts) =>
+        AssignOwners(GridMap.Default, starts);
+
+    public static int[,] AssignOwners(GridMap map, IReadOnlyList<GridCell> starts)
     {
         ArgumentNullException.ThrowIfNull(starts);
+
+        if (map.HasBlockedCells)
+        {
+            throw new ArgumentException(
+                "Euclidean partitioning requires an open field.", nameof(map));
+        }
 
         if (starts.Count == 0)
             throw new ArgumentException("Provide at least one starting cell.", nameof(starts));
 
         var uniqueStarts = new HashSet<GridCell>();
+
         foreach (var start in starts)
         {
-            if (start.Column < 0 || start.Column >= SweepRoute.Side ||
-                start.Row < 0 || start.Row >= SweepRoute.Side)
+            if (!map.Contains(start))
             {
                 throw new ArgumentOutOfRangeException(
                     nameof(starts), $"Starting cell {start} is outside the field.");
@@ -23,18 +32,18 @@ public static class VoronoiPartition
                 throw new ArgumentException($"Duplicate starting cell {start}.", nameof(starts));
         }
 
-        var owners = new int[SweepRoute.Side, SweepRoute.Side];
+        var owners = new int[map.Width, map.Height];
 
-        for (int row = 0; row < SweepRoute.Side; row++)
+        for (int row = 0; row < map.Height; row++)
         {
-            for (int column = 0; column < SweepRoute.Side; column++)
+            for (int column = 0; column < map.Width; column++)
             {
                 int owner = 0;
-                int bestDistance = DistanceSquared(column, row, starts[0]);
+                long bestDistance = DistanceSquared(column, row, starts[0]);
 
                 for (int i = 1; i < starts.Count; i++)
                 {
-                    int distance = DistanceSquared(column, row, starts[i]);
+                    long distance = DistanceSquared(column, row, starts[i]);
                     if (distance < bestDistance)
                     {
                         owner = i;
@@ -49,10 +58,10 @@ public static class VoronoiPartition
         return owners;
     }
 
-    private static int DistanceSquared(int column, int row, GridCell start)
+    private static long DistanceSquared(int column, int row, GridCell start)
     {
-        int dx = column - start.Column;
-        int dy = row - start.Row;
+        long dx = (long)column - start.Column;
+        long dy = (long)row - start.Row;
         return dx * dx + dy * dy;
     }
 }

@@ -2,18 +2,20 @@ namespace DroneCoverage.Core;
 
 public static class RowBandPlanner
 {
-    public static GridCell[][] Plan(int droneCount)
+    public static GridCell[][] Plan(int droneCount) =>
+        Plan(GridMap.Default, droneCount);
+
+    public static GridCell[][] Plan(GridMap map, int droneCount)
     {
-        if (droneCount < 1 || droneCount > SweepRoute.Side)
+        if (droneCount < 1 || droneCount > map.Height)
         {
             throw new ArgumentOutOfRangeException(
-                nameof(droneCount),
-                $"Choose between 1 and {SweepRoute.Side} drones.");
+                nameof(droneCount), $"Choose between 1 and {map.Height} drones.");
         }
 
         var routes = new GridCell[droneCount][];
-        int rowsPerDrone = SweepRoute.Side / droneCount;
-        int extraRows = SweepRoute.Side % droneCount;
+        int rowsPerDrone = map.Height / droneCount;
+        int extraRows = map.Height % droneCount;
         int firstRow = 0;
 
         for (int i = 0; i < droneCount; i++)
@@ -22,7 +24,7 @@ public static class RowBandPlanner
             if (i < extraRows)
                 rowCount++;
 
-            routes[i] = SweepRoute.Generate(firstRow, rowCount).ToArray();
+            routes[i] = SweepRoute.Generate(map, firstRow, rowCount).ToArray();
             firstRow += rowCount;
         }
 

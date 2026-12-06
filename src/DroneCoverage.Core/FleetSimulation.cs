@@ -2,6 +2,7 @@ namespace DroneCoverage.Core;
 
 public sealed class FleetSimulation
 {
+    private readonly GridMap map;
     private readonly List<GridCell>[] routes;
     private readonly int[] cursors;
     private readonly bool[] failed;
@@ -10,19 +11,42 @@ public sealed class FleetSimulation
     public int Tick { get; private set; }
     public int TotalMoves { get; private set; }
     public int CoveredCells => covered.Count;
+    public int TargetCellCount => map.TraversableCellCount;
     public int? FullCoverageTick { get; private set; }
     public int DroneCount => routes.Length;
     public bool IsFinished => !Enumerable.Range(0, DroneCount).Any(CanMove);
 
     public FleetSimulation(GridCell[][] plannedRoutes)
+        : this(GridMap.Default, plannedRoutes)
     {
+    }
+
+    public FleetSimulation(GridMap map, GridCell[][] plannedRoutes)
+    {
+        ArgumentNullException.ThrowIfNull(map);
         ArgumentNullException.ThrowIfNull(plannedRoutes);
+
         if (plannedRoutes.Length == 0 ||
             plannedRoutes.Any(route => route is null || route.Length == 0))
         {
             throw new ArgumentException(
                 "Provide at least one drone and a starting cell for each route.",
                 nameof(plannedRoutes));
+        }
+
+        this.map = map;
+
+        foreach (var route in plannedRoutes)
+        {
+            foreach (var cell in route)
+            {
+                if (!map.IsTraversable(cell))
+                {
+                    throw new ArgumentException(
+                        $"Route contains an out-of-bounds or blocked cell: {cell}.",
+                        nameof(plannedRoutes));
+                }
+            }
         }
 
         routes = plannedRoutes.Select(route => route.ToList()).ToArray();
@@ -67,7 +91,7 @@ public sealed class FleetSimulation
 
     private void RecordFullCoverage()
     {
-        if (covered.Count == SweepRoute.Side * SweepRoute.Side)
+        if (CoveredCells == TargetCellCount)
             FullCoverageTick ??= Tick;
     }
 
@@ -83,7 +107,13 @@ public sealed class FleetSimulation
         if (survivors.Length == 0)
             return false;
 
-        var remaining = SweepRoute.Generate()
+        if (map.HasBlockedCells)
+        {
+            throw new InvalidOperationException(
+                "Recovery on blocked maps requires obstacle-aware routing.");
+        }
+
+        var remaining = map.TraversableCells()
             .Where(cell => !covered.Contains(cell))
             .ToHashSet();
 
@@ -102,15 +132,27 @@ public sealed class FleetSimulation
             .First();
 
         var current = Position(helper);
+
         while (remaining.Count > 0)
         {
             var target = Nearest(current);
 
             while (current != target)
             {
-                current = current.Column != target.Column
-                    ? current with { Column = current.Column + Math.Sign(target.Column - current.Column) }
-                    : current with { Row = current.Row + Math.Sign(target.Row - current.Row) };
+                if (current.Column != target.Column)
+                {
+                    current = current with
+                    {
+                        Column = current.Column + Math.Sign(target.Column - current.Column)
+                    };
+                }
+                else
+                {
+                    current = current with
+                    {
+                        Row = current.Row + Math.Sign(target.Row - current.Row)
+                    };
+                }
 
                 routes[helper].Add(current);
                 remaining.Remove(current);

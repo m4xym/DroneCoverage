@@ -2,16 +2,18 @@ namespace DroneCoverage.Core;
 
 public static class ContiguousSweepPlanner
 {
-    public static GridCell[][] Plan(int droneCount)
+    public static GridCell[][] Plan(int droneCount) =>
+        Plan(GridMap.Default, droneCount);
+
+    public static GridCell[][] Plan(GridMap map, int droneCount)
     {
-        if (droneCount < 1 || droneCount > SweepRoute.Side)
+        if (droneCount < 1 || droneCount > map.Height)
         {
             throw new ArgumentOutOfRangeException(
-                nameof(droneCount),
-                $"Choose between 1 and {SweepRoute.Side} drones.");
+                nameof(droneCount), $"Choose between 1 and {map.Height} drones.");
         }
 
-        var sweep = SweepRoute.Generate().ToArray();
+        var sweep = SweepRoute.Generate(map).ToArray();
         var routes = new GridCell[droneCount][];
 
         int cellsPerDrone = sweep.Length / droneCount;

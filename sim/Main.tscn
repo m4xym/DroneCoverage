@@ -8,9 +8,9 @@ size = Vector2(100, 100)
 
 [node name="Main" type="Node3D" unique_id=571357075]
 script = ExtResource("1_glv2v")
+MapWidth = 20
+MapHeight = 12
 DroneCount = 3
-Strategy = 1
-FailedDroneNumber = 2
 EnableRecovery = true
 
 [node name="Ground" type="MeshInstance3D" parent="." unique_id=1003471029]
@@ -20,7 +20,7 @@ mesh = SubResource("PlaneMesh_nsd54")
 transform = Transform3D(4, 0, 0, 0, 1, 0, 0, 0, 4, -4, 1, 0)
 
 [node name="Camera3D" type="Camera3D" parent="." unique_id=1116195263]
-transform = Transform3D(1, 0, 0, 0, -4.371139e-08, 1, 0, -1, -4.371139e-08, 0, 18, 0)
+transform = Transform3D(1, 0, 0, 0, 0.47045967, 0.8824215, 0, -0.8824215, 0.47045967, -9.32631, 31.772621, 19.72165)
 projection = 1
 current = true
 size = 110.0
