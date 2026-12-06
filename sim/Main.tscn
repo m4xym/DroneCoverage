@@ -8,6 +8,7 @@ size = Vector2(100, 100)
 
 [node name="Main" type="Node3D" unique_id=571357075]
 script = ExtResource("1_glv2v")
+DroneCount = 3
 Strategy = 1
 
 [node name="Ground" type="MeshInstance3D" parent="." unique_id=1003471029]

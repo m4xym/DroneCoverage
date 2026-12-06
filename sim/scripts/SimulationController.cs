@@ -1,10 +1,12 @@
 using DroneCoverage.Core;
 using Godot;
+using System.Linq;
 
 public enum AllocationStrategy
 {
 	RowBands = 0,
-	ContiguousSweep = 1
+	ContiguousSweep = 1,
+	VoronoiPreview = 2
 }
 
 public partial class SimulationController : Node3D
@@ -14,8 +16,17 @@ public partial class SimulationController : Node3D
 
 	[Export(PropertyHint.Range, "1,10,1")]
 	public int DroneCount { get; set; } = 2;
+
 	[Export]
 	public AllocationStrategy Strategy { get; set; } = AllocationStrategy.RowBands;
+
+	[Export]
+	public Godot.Collections.Array<Vector2I> VoronoiStarts { get; set; } = new()
+	{
+		new Vector2I(0, 0),
+		new Vector2I(9, 0),
+		new Vector2I(0, 9)
+	};
 
 	private readonly MeshInstance3D[,] tiles =
 		new MeshInstance3D[SweepRoute.Side, SweepRoute.Side];
@@ -31,42 +42,27 @@ public partial class SimulationController : Node3D
 
 	public override void _Ready()
 	{
-		progress = GetNode<Label>("Progress");
-		stepTimer = GetNode<Godot.Timer>("StepTimer");
+	progress = GetNode<Label>("Progress");
+	stepTimer = GetNode<Timer>("StepTimer");
+	CreateGrid();
 
-		routes = Strategy switch
-		{
-			AllocationStrategy.RowBands => RowBandPlanner.Plan(DroneCount),
-			AllocationStrategy.ContiguousSweep => ContiguousSweepPlanner.Plan(DroneCount),
-			_ => throw new System.ArgumentOutOfRangeException(nameof(Strategy))
-		};
+	if (Strategy == AllocationStrategy.VoronoiPreview)
+	{
+		ShowVoronoiPreview();
+		return;
+	}
 
-		drones = new Node3D[routes.Length];
-		trails = new StandardMaterial3D[routes.Length];
+	routes = Strategy switch
+	{
+		AllocationStrategy.RowBands => RowBandPlanner.Plan(DroneCount),
+		AllocationStrategy.ContiguousSweep => ContiguousSweepPlanner.Plan(DroneCount),
+		_ => throw new System.ArgumentOutOfRangeException(nameof(Strategy))
+	};
 
-		var firstDrone = GetNode<Node3D>("Drone1");
-		drones[0] = firstDrone;
-
-		for (int i = 1; i < drones.Length; i++)
-		{
-			var drone = (Node3D)firstDrone.Duplicate();
-			drone.Name = $"Drone{i + 1}";
-			AddChild(drone);
-			drones[i] = drone;
-		}
-
-		for (int i = 0; i < trails.Length; i++)
-		{
-			trails[i] = new StandardMaterial3D
-			{
-				AlbedoColor = TrailColor(i)
-			};
-		}
-
-		CreateGrid();
-		stepTimer.Timeout += AdvanceFleet;
-		stepTimer.Start();
-		AdvanceFleet();
+	CreateFleet(routes.Length);
+	stepTimer.Timeout += AdvanceFleet;
+	stepTimer.Start();
+	AdvanceFleet();
 	}
 
 	private static Color TrailColor(int index)
@@ -117,6 +113,31 @@ public partial class SimulationController : Node3D
 		);
 	}
 
+	private void CreateFleet(int count)
+	{
+		drones = new Node3D[count];
+		trails = new StandardMaterial3D[count];
+
+		var firstDrone = GetNode<Node3D>("Drone1");
+		drones[0] = firstDrone;
+
+		for (int i = 1; i < count; i++)
+		{
+			var drone = (Node3D)firstDrone.Duplicate();
+			drone.Name = $"Drone{i + 1}";
+			AddChild(drone);
+			drones[i] = drone;
+		}
+
+		for (int i = 0; i < count; i++)
+		{
+			trails[i] = new StandardMaterial3D
+			{
+				AlbedoColor = TrailColor(i)
+			};
+		}
+	}
+
 	private void AdvanceFleet()
 	{
 		for (int i = 0; i < drones.Length; i++)
@@ -144,5 +165,46 @@ public partial class SimulationController : Node3D
 		var tile = tiles[cell.Column, cell.Row];
 		tile.MaterialOverride = trail;
 		drone.Position = tile.Position + Vector3.Up;
+	}
+
+	private void ShowVoronoiPreview()
+	{
+		var starts = VoronoiStarts
+			.Select(point => new GridCell(point.X, point.Y))
+			.ToArray();
+
+		int[,] owners;
+		try
+		{
+			owners = VoronoiPartition.AssignOwners(starts);
+		}
+		catch (System.ArgumentException error)
+		{
+			GetNode<Node3D>("Drone1").Hide();
+			progress.Text = $"Invalid Voronoi starts\n{error.Message}";
+			return;
+		}
+
+		CreateFleet(starts.Length);
+		var counts = new int[starts.Length];
+
+		for (int row = 0; row < SweepRoute.Side; row++)
+		{
+			for (int column = 0; column < SweepRoute.Side; column++)
+			{
+				int owner = owners[column, row];
+				tiles[column, row].MaterialOverride = trails[owner];
+				counts[owner]++;
+			}
+		}
+
+		for (int i = 0; i < starts.Length; i++)
+		{
+			var start = starts[i];
+			drones[i].Position = tiles[start.Column, start.Row].Position + Vector3.Up;
+		}
+
+		var lines = counts.Select((count, i) => $"Drone{i + 1}: {count} cells");
+		progress.Text = "Assigned territory\n" + string.Join("\n", lines);
 	}
 }
