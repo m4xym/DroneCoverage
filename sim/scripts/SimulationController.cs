@@ -38,12 +38,17 @@ public partial class SimulationController : Node3D
 	private Label progress = null!;
 	private Godot.Timer stepTimer = null!;
 
-	private readonly System.Collections.Generic.HashSet<GridCell> covered = new();
-	private int totalMoves;
-	private int finalTick;
-	private int? coverageTick;
+	[Export(PropertyHint.Range, "0,100,1")]
+	public int FailedDroneNumber { get; set; } = 0;
 
-	private int nextIndex;
+	[Export(PropertyHint.Range, "0,200,1")]
+	public int FailureTick { get; set; } = 10;
+
+	[Export]
+	public bool EnableRecovery { get; set; }
+
+	private FleetSimulation simulation;
+	private string runStatus = "";
 
 	public override void _Ready()
 	{
@@ -76,12 +81,20 @@ public partial class SimulationController : Node3D
 			return;
 		}
 
-		finalTick = routes.Max(route => route.Length) - 1;
+		if (FailedDroneNumber < 0 || FailedDroneNumber > routes.Length)
+		{
+			progress.Text = $"Choose a failed drone from 1 to {routes.Length}, or 0 for none.";
+			GetNode<Node3D>("Drone1").Hide();
+			return;
+		}
 
-		CreateFleet(routes.Length);
+		simulation = new FleetSimulation(routes);
+		CreateFleet(simulation.DroneCount);
 		stepTimer.Timeout += AdvanceFleet;
-		stepTimer.Start();
-		AdvanceFleet();
+
+		UpdateRun();
+		if (!simulation.IsFinished)
+			stepTimer.Start();
 	}
 
 	private static Color TrailColor(int index)
@@ -159,38 +172,37 @@ public partial class SimulationController : Node3D
 
 	private void AdvanceFleet()
 	{
-		int tick = nextIndex;
+		simulation.Advance();
+		UpdateRun();
+	}
 
-		for (int i = 0; i < drones.Length; i++)
+	private void UpdateRun()
+	{
+		if (FailedDroneNumber > 0 && simulation.Tick == FailureTick)
 		{
-			if (tick >= routes[i].Length)
-				continue;
-
-			GridCell cell = routes[i][tick];
-			VisitCell(drones[i], cell, trails[i]);
-			covered.Add(cell);
-
-			if (tick > 0)
-				totalMoves++;
+			simulation.FailDrone(FailedDroneNumber - 1);
+			runStatus = $"Drone{FailedDroneNumber} stopped at tick {simulation.Tick}";
 		}
 
-		int totalCells = SweepRoute.Side * SweepRoute.Side;
+		if (simulation.IsFinished && EnableRecovery && simulation.TryAssignRecovery())
+			runStatus += $"\nRecovery assigned at tick {simulation.Tick}";
 
-		if (covered.Count == totalCells && coverageTick is null)
-			coverageTick = tick;
+		for (int i = 0; i < simulation.DroneCount; i++)
+			VisitCell(drones[i], simulation.Position(i), trails[i]);
 
 		progress.Text =
-			$"Visited {covered.Count} / {totalCells}\n" +
-			$"Movement ticks: {tick}\n" +
-			$"Fleet moves: {totalMoves}";
+			$"Visited {simulation.CoveredCells} / {SweepRoute.Side * SweepRoute.Side}\n" +
+			$"Movement ticks: {simulation.Tick}\n" +
+			$"Fleet moves: {simulation.TotalMoves}";
 
-		if (coverageTick.HasValue)
-			progress.Text += $"\nFull coverage at tick {coverageTick.Value}";
+		if (simulation.FullCoverageTick is int tick)
+			progress.Text += $"\nFull coverage at tick {tick}";
 
-		if (tick == finalTick)
+		if (runStatus.Length > 0)
+			progress.Text += $"\n{runStatus}";
+
+		if (simulation.IsFinished)
 			stepTimer.Stop();
-
-		nextIndex++;
 	}
 
 	private void VisitCell(Node3D drone, GridCell cell, StandardMaterial3D trail)
