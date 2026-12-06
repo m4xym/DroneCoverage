@@ -1,11 +1,92 @@
 [gd_scene format=3 uid="uid://20ywpw8awpva"]
 
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_uu6xs"]
-albedo_color = Color(0, 0, 0.7137255, 1)
+[sub_resource type="StandardMaterial3D" id="MatFrame"]
+albedo_color = Color(0.075, 0.105, 0.14, 1)
+roughness = 0.85
 
-[sub_resource type="BoxMesh" id="BoxMesh_nsd54"]
-material = SubResource("StandardMaterial3D_uu6xs")
-size = Vector3(1, 0.4, 1)
+[sub_resource type="StandardMaterial3D" id="MatRotor"]
+shading_mode = 0
+albedo_color = Color(0.89, 0.95, 0.98, 1)
 
-[node name="Drone" type="MeshInstance3D" unique_id=1688903493]
-mesh = SubResource("BoxMesh_nsd54")
+[sub_resource type="StandardMaterial3D" id="MatBeacon"]
+shading_mode = 0
+albedo_color = Color(1, 0.39, 0.055, 1)
+
+[sub_resource type="StandardMaterial3D" id="MatIndicator"]
+shading_mode = 0
+albedo_color = Color(0.11, 0.16, 0.19, 1)
+
+[sub_resource type="BoxMesh" id="BodyMesh"]
+material = SubResource("MatFrame")
+size = Vector3(0.72, 0.5, 0.95)
+
+[sub_resource type="BoxMesh" id="ArmMesh"]
+material = SubResource("MatFrame")
+size = Vector3(1.75, 0.15, 0.12)
+
+[sub_resource type="CylinderMesh" id="RotorMesh"]
+material = SubResource("MatRotor")
+top_radius = 0.24
+bottom_radius = 0.24
+height = 0.09
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="BeaconMesh"]
+material = SubResource("MatBeacon")
+top_radius = 0.25
+bottom_radius = 0.25
+height = 0.14
+radial_segments = 12
+
+[sub_resource type="CylinderMesh" id="MastMesh"]
+material = SubResource("MatIndicator")
+top_radius = 0.025
+bottom_radius = 0.025
+height = 2.15
+radial_segments = 6
+
+[sub_resource type="TorusMesh" id="RingMesh"]
+material = SubResource("MatIndicator")
+inner_radius = 0.28
+outer_radius = 0.39
+rings = 16
+ring_segments = 6
+
+[node name="Drone" type="MeshInstance3D"]
+mesh = SubResource("BodyMesh")
+
+[node name="ArmA" type="MeshInstance3D" parent="."]
+rotation = Vector3(0, 0.785398, 0)
+mesh = SubResource("ArmMesh")
+
+[node name="ArmB" type="MeshInstance3D" parent="."]
+rotation = Vector3(0, -0.785398, 0)
+mesh = SubResource("ArmMesh")
+
+[node name="RotorNW" type="MeshInstance3D" parent="."]
+position = Vector3(-0.62, 0.12, -0.62)
+mesh = SubResource("RotorMesh")
+
+[node name="RotorNE" type="MeshInstance3D" parent="."]
+position = Vector3(0.62, 0.12, -0.62)
+mesh = SubResource("RotorMesh")
+
+[node name="RotorSW" type="MeshInstance3D" parent="."]
+position = Vector3(-0.62, 0.12, 0.62)
+mesh = SubResource("RotorMesh")
+
+[node name="RotorSE" type="MeshInstance3D" parent="."]
+position = Vector3(0.62, 0.12, 0.62)
+mesh = SubResource("RotorMesh")
+
+[node name="Beacon" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.32, 0)
+mesh = SubResource("BeaconMesh")
+
+[node name="PositionMast" type="MeshInstance3D" parent="."]
+position = Vector3(0, -1.075, 0)
+mesh = SubResource("MastMesh")
+
+[node name="PositionRing" type="MeshInstance3D" parent="."]
+position = Vector3(0, -2.15, 0)
+mesh = SubResource("RingMesh")
