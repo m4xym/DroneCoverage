@@ -38,12 +38,28 @@ public sealed class FleetSimulation
 
         foreach (var route in plannedRoutes)
         {
-            foreach (var cell in route)
+            for (int i = 0; i < route.Length; i++)
             {
+                var cell = route[i];
+
                 if (!map.IsTraversable(cell))
                 {
                     throw new ArgumentException(
                         $"Route contains an out-of-bounds or blocked cell: {cell}.",
+                        nameof(plannedRoutes));
+                }
+
+                if (i == 0)
+                    continue;
+
+                var previous = route[i - 1];
+                int distance = Math.Abs(cell.Column - previous.Column)
+                             + Math.Abs(cell.Row - previous.Row);
+
+                if (distance != 1)
+                {
+                    throw new ArgumentException(
+                        $"Route must move one edge from {previous} to {cell}.",
                         nameof(plannedRoutes));
                 }
             }
@@ -100,63 +116,36 @@ public sealed class FleetSimulation
         if (!IsFinished || FullCoverageTick.HasValue)
             return false;
 
-        var survivors = Enumerable.Range(0, DroneCount)
-            .Where(drone => !failed[drone])
-            .ToArray();
-
-        if (survivors.Length == 0)
-            return false;
-
-        if (map.HasBlockedCells)
-        {
-            throw new InvalidOperationException(
-                "Recovery on blocked maps requires obstacle-aware routing.");
-        }
-
         var remaining = map.TraversableCells()
             .Where(cell => !covered.Contains(cell))
             .ToHashSet();
 
-        int Distance(GridCell a, GridCell b) =>
-            Math.Abs(a.Column - b.Column) + Math.Abs(a.Row - b.Row);
+        int helper = -1;
+        GridCell[]? path = null;
 
-        GridCell Nearest(GridCell from) => remaining
-            .OrderBy(cell => Distance(from, cell))
-            .ThenBy(cell => cell.Row)
-            .ThenBy(cell => cell.Column)
-            .First();
-
-        int helper = survivors
-            .OrderBy(drone => Distance(Position(drone), Nearest(Position(drone))))
-            .ThenBy(drone => drone)
-            .First();
-
-        var current = Position(helper);
-
-        while (remaining.Count > 0)
+        for (int drone = 0; drone < DroneCount; drone++)
         {
-            var target = Nearest(current);
+            if (failed[drone])
+                continue;
 
-            while (current != target)
+            var candidate = RecoveryPlanner.PathToNearest(
+                map, Position(drone), remaining);
+
+            if (candidate is not null && (path is null || candidate.Length < path.Length))
             {
-                if (current.Column != target.Column)
-                {
-                    current = current with
-                    {
-                        Column = current.Column + Math.Sign(target.Column - current.Column)
-                    };
-                }
-                else
-                {
-                    current = current with
-                    {
-                        Row = current.Row + Math.Sign(target.Row - current.Row)
-                    };
-                }
-
-                routes[helper].Add(current);
-                remaining.Remove(current);
+                helper = drone;
+                path = candidate;
             }
+        }
+
+        if (path is null)
+            return false;
+
+        while (path is { Length: > 0 })
+        {
+            routes[helper].AddRange(path);
+            remaining.ExceptWith(path);
+            path = RecoveryPlanner.PathToNearest(map, path[^1], remaining);
         }
 
         return true;

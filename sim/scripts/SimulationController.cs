@@ -1,288 +1,275 @@
+#nullable enable
+
 using DroneCoverage.Core;
 using Godot;
+using System.Collections.Generic;
 using System.Linq;
+
 using GridMap = DroneCoverage.Core.GridMap;
 
 public enum AllocationStrategy
 {
-	RowBands = 0,
-	ContiguousSweep = 1,
-	VoronoiPreview = 2,
-	VoronoiTreeWalk = 3
+    RowBands = 0,
+    ContiguousSweep = 1,
+    VoronoiPreview = 2,
+    VoronoiTreeWalk = 3,
+    ObstacleTreeWalk = 4
+}
+
+public enum FieldLayout
+{
+    Open = 0,
+    WallWithGap = 1
 }
 
 public partial class SimulationController : Node3D
 {
-	private const float CellSize = 10f;
-	private const float TileGap = 0.3f;
+    [Export(PropertyHint.Range, "1,64,1")]
+    public int MapWidth { get; set; } = GridMap.DefaultSide;
 
-	[Export(PropertyHint.Range, "1,64,1")]
-	public int MapWidth { get; set; } = GridMap.DefaultSide;
+    [Export(PropertyHint.Range, "1,64,1")]
+    public int MapHeight { get; set; } = GridMap.DefaultSide;
 
-	[Export(PropertyHint.Range, "1,64,1")]
-	public int MapHeight { get; set; } = GridMap.DefaultSide;
+    [Export]
+    public FieldLayout MapLayout { get; set; } = FieldLayout.Open;
 
-	[Export(PropertyHint.Range, "1,64,1")]
-	public int DroneCount { get; set; } = 2;
+    [Export]
+    public Godot.Collections.Array<Vector2I> TreeCells { get; set; } = new();
 
-	[Export]
-	public AllocationStrategy Strategy { get; set; } = AllocationStrategy.RowBands;
+    [Export]
+    public bool StartAngled { get; set; }
 
-	[Export]
-	public Godot.Collections.Array<Vector2I> VoronoiStarts { get; set; } = new()
-	{
-		new Vector2I(0, 0),
-		new Vector2I(9, 0),
-		new Vector2I(0, 9)
-	};
+    [Export(PropertyHint.Range, "1,64,1")]
+    public int DroneCount { get; set; } = 2;
 
-	[Export(PropertyHint.Range, "0,100,1")]
-	public int FailedDroneNumber { get; set; }
+    [Export]
+    public AllocationStrategy Strategy { get; set; } = AllocationStrategy.RowBands;
 
-	[Export(PropertyHint.Range, "0,200,1")]
-	public int FailureTick { get; set; } = 10;
+    [Export]
+    public Godot.Collections.Array<Vector2I> VoronoiStarts { get; set; } = new()
+    {
+        new Vector2I(0, 0),
+        new Vector2I(9, 0),
+        new Vector2I(0, 9)
+    };
 
-	[Export]
-	public bool EnableRecovery { get; set; }
+    [Export(PropertyHint.Range, "0,100,1")]
+    public int FailedDroneNumber { get; set; }
 
-	private GridMap map = null!;
-	private MeshInstance3D[,] tiles = null!;
-	private Node3D[] drones = null!;
-	private StandardMaterial3D[] trails = null!;
-	private Label progress = null!;
-	private Godot.Timer stepTimer = null!;
-	private FleetSimulation simulation = null!;
-	private string runStatus = "";
+    [Export(PropertyHint.Range, "0,200,1")]
+    public int FailureTick { get; set; } = 10;
 
-	public override void _Ready()
-	{
-		progress = GetNode<Label>("Progress");
-		stepTimer = GetNode<Godot.Timer>("StepTimer");
+    [Export]
+    public bool EnableRecovery { get; set; }
 
-		map = new GridMap(MapWidth, MapHeight);
-		tiles = new MeshInstance3D[map.Width, map.Height];
-		CreateGrid();
+    private CoverageFieldView? fieldView;
+    private Node3D[] drones = null!;
+    private StandardMaterial3D[] trails = null!;
+    private Label progress = null!;
+    private Godot.Timer stepTimer = null!;
+    private FleetSimulation simulation = null!;
+    private string runStatus = "";
 
-		if (Strategy == AllocationStrategy.VoronoiPreview)
-		{
-			ShowVoronoiPreview();
-			return;
-		}
+    public override void _Ready()
+    {
+        progress = GetNode<Label>("Progress");
+        stepTimer = GetNode<Godot.Timer>("StepTimer");
 
-		GridCell[][] routes;
+        try
+        {
+            var trees = TreeCells
+                .Select(point => new GridCell(point.X, point.Y))
+                .ToHashSet();
 
-		try
-		{
-			routes = Strategy switch
-			{
-				AllocationStrategy.RowBands => RowBandPlanner.Plan(map, DroneCount),
-				AllocationStrategy.ContiguousSweep =>
-					ContiguousSweepPlanner.Plan(map, DroneCount),
-				AllocationStrategy.VoronoiTreeWalk =>
-					VoronoiTreeWalkPlanner.Plan(map, GetVoronoiStarts()),
-				_ => throw new System.ArgumentOutOfRangeException(nameof(Strategy))
-			};
-		}
-		catch (System.Exception error) when (
-			error is System.ArgumentException or System.InvalidOperationException)
-		{
-			ShowError($"Cannot plan routes\n{error.Message}");
-			return;
-		}
+            var map = CreateMap(trees);
 
-		if (FailedDroneNumber < 0 || FailedDroneNumber > routes.Length)
-		{
-			ShowError($"Choose a failed drone from 1 to {routes.Length}, or 0 for none.");
-			return;
-		}
+            fieldView = new CoverageFieldView { Name = "FieldView" };
+            AddChild(fieldView);
+            fieldView.Build(
+                map, trees,
+                GetNode<MeshInstance3D>("Ground"),
+                GetNode<Camera3D>("Camera3D"),
+                StartAngled);
 
-		simulation = new FleetSimulation(map, routes);
-		CreateFleet(simulation.DroneCount);
+            var starts = VoronoiStarts
+                .Select(point => new GridCell(point.X, point.Y))
+                .ToArray();
 
-		stepTimer.Timeout += AdvanceFleet;
-		UpdateRun();
+            if (Strategy == AllocationStrategy.VoronoiPreview)
+            {
+                ShowVoronoiPreview(map, starts);
+                return;
+            }
 
-		if (!simulation.IsFinished)
-			stepTimer.Start();
-	}
+            var routes = Strategy switch
+            {
+                AllocationStrategy.RowBands =>
+                    RowBandPlanner.Plan(map, DroneCount),
+                AllocationStrategy.ContiguousSweep =>
+                    ContiguousSweepPlanner.Plan(map, DroneCount),
+                AllocationStrategy.VoronoiTreeWalk =>
+                    VoronoiTreeWalkPlanner.Plan(map, starts),
+                AllocationStrategy.ObstacleTreeWalk =>
+                    ObstacleCoveragePlanner.Plan(map, starts),
+                _ => throw new System.ArgumentOutOfRangeException(nameof(Strategy))
+            };
 
-	private GridCell[] GetVoronoiStarts() =>
-		VoronoiStarts.Select(point => new GridCell(point.X, point.Y)).ToArray();
+            if (FailedDroneNumber < 0 || FailedDroneNumber > routes.Length)
+            {
+                throw new System.ArgumentException(
+                    $"Choose a failed drone from 1 to {routes.Length}, or 0 for none.");
+            }
 
-	private void ShowError(string message)
-	{
-		GetNode<Node3D>("Drone1").Hide();
-		progress.Text = message;
-	}
+            simulation = new FleetSimulation(map, routes);
+            CreateFleet(simulation.DroneCount);
+        }
+        catch (System.Exception error) when (
+            error is System.ArgumentException or System.InvalidOperationException)
+        {
+            GetNode<Node3D>("Drone1").Hide();
+            progress.Text = $"Cannot start scenario\n{error.Message}";
+            return;
+        }
 
-	private void CreateGrid()
-	{
-		GetNode<MeshInstance3D>("Ground").Mesh = new PlaneMesh
-		{
-			Size = new Vector2(map.Width * CellSize, map.Height * CellSize)
-		};
+        stepTimer.Timeout += AdvanceFleet;
+        UpdateRun();
 
-		FitCamera();
-		GetViewport().SizeChanged += FitCamera;
+        if (!simulation.IsFinished)
+            stepTimer.Start();
+    }
 
-		var tileMesh = new PlaneMesh
-		{
-			Size = Vector2.One * (CellSize - TileGap),
-			Material = new StandardMaterial3D { AlbedoColor = Colors.SlateGray }
-		};
+    public override void _UnhandledKeyInput(InputEvent input)
+    {
+        if (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.V })
+        {
+            fieldView?.ToggleCamera();
+            GetViewport().SetInputAsHandled();
+        }
+    }
 
-		for (int row = 0; row < map.Height; row++)
-		{
-			for (int column = 0; column < map.Width; column++)
-			{
-				var tile = new MeshInstance3D
-				{
-					Mesh = tileMesh,
-					Position = CellCenter(column, row)
-				};
+    private GridMap CreateMap(HashSet<GridCell> trees)
+    {
+        var blocked = new HashSet<GridCell>(trees);
 
-				tiles[column, row] = tile;
-				AddChild(tile);
-			}
-		}
-	}
+        if (MapLayout == FieldLayout.WallWithGap)
+        {
+            if (MapWidth < 3 || MapHeight < 2)
+            {
+                throw new System.ArgumentException(
+                    "The wall-with-gap layout requires at least 3 columns and 2 rows.");
+            }
 
-	private void FitCamera()
-	{
-		var size = GetViewport().GetVisibleRect().Size;
-		if (size.X <= 0 || size.Y <= 0)
-			return;
+            int wallColumn = (MapWidth - 1) / 2;
+            int gapRow = 2 * MapHeight / 3;
 
-		var camera = GetNode<Camera3D>("Camera3D");
-		camera.KeepAspect = Camera3D.KeepAspectEnum.Height;
+            for (int row = 0; row < MapHeight; row++)
+            {
+                var cell = new GridCell(wallColumn, row);
 
-		float aspect = size.X / size.Y;
-		float fieldWidth = map.Width * CellSize;
-		float fieldHeight = map.Height * CellSize;
+                if (trees.Contains(cell))
+                {
+                    throw new System.ArgumentException(
+                        $"Tree {cell} overlaps the wall or its passage. " +
+                        "Place it on either side of the wall.");
+                }
 
-		camera.Size = 1.1f * Mathf.Max(fieldHeight, fieldWidth / aspect);
-	}
+                if (row != gapRow)
+                    blocked.Add(cell);
+            }
+        }
 
-	private Vector3 CellCenter(int column, int row)
-	{
-		float middleColumn = (map.Width - 1) / 2f;
-		float middleRow = (map.Height - 1) / 2f;
+        return new GridMap(MapWidth, MapHeight, blocked);
+    }
 
-		return new Vector3(
-			(column - middleColumn) * CellSize,
-			0.05f,
-			(row - middleRow) * CellSize);
-	}
+    private static Color TrailColor(int index) => index switch
+    {
+        0 => Colors.LightSeaGreen,
+        1 => Colors.Goldenrod,
+        _ => Color.FromHsv((0.65f + (index - 2) * 0.618034f) % 1f, 0.7f, 0.9f)
+    };
 
-	private static Color TrailColor(int index) => index switch
-	{
-		0 => Colors.LightSeaGreen,
-		1 => Colors.Goldenrod,
-		_ => Color.FromHsv((0.65f + (index - 2) * 0.618034f) % 1f, 0.7f, 0.9f)
-	};
+    private void CreateFleet(int count)
+    {
+        drones = new Node3D[count];
+        trails = new StandardMaterial3D[count];
 
-	private void CreateFleet(int count)
-	{
-		drones = new Node3D[count];
-		trails = new StandardMaterial3D[count];
+        var firstDrone = GetNode<Node3D>("Drone1");
+        drones[0] = firstDrone;
 
-		var firstDrone = GetNode<Node3D>("Drone1");
-		drones[0] = firstDrone;
+        for (int i = 1; i < count; i++)
+        {
+            var drone = (Node3D)firstDrone.Duplicate();
+            drone.Name = $"Drone{i + 1}";
+            AddChild(drone);
+            drones[i] = drone;
+        }
 
-		for (int i = 1; i < count; i++)
-		{
-			var drone = (Node3D)firstDrone.Duplicate();
-			drone.Name = $"Drone{i + 1}";
-			AddChild(drone);
-			drones[i] = drone;
-		}
+        for (int i = 0; i < count; i++)
+            trails[i] = new StandardMaterial3D { AlbedoColor = TrailColor(i) };
+    }
 
-		for (int i = 0; i < count; i++)
-		{
-			trails[i] = new StandardMaterial3D
-			{
-				AlbedoColor = TrailColor(i)
-			};
-		}
-	}
+    private void AdvanceFleet()
+    {
+        simulation.Advance();
+        UpdateRun();
+    }
 
-	private void AdvanceFleet()
-	{
-		simulation.Advance();
-		UpdateRun();
-	}
+    private void UpdateRun()
+    {
+        if (FailedDroneNumber > 0 && simulation.Tick == FailureTick)
+        {
+            simulation.FailDrone(FailedDroneNumber - 1);
+            runStatus = $"Drone{FailedDroneNumber} stopped at tick {simulation.Tick}";
+        }
 
-	private void UpdateRun()
-	{
-		if (FailedDroneNumber > 0 && simulation.Tick == FailureTick)
-		{
-			simulation.FailDrone(FailedDroneNumber - 1);
-			runStatus = $"Drone{FailedDroneNumber} stopped at tick {simulation.Tick}";
-		}
+        if (simulation.IsFinished && EnableRecovery && simulation.TryAssignRecovery())
+            runStatus += $"\nRecovery assigned at tick {simulation.Tick}";
 
-		if (simulation.IsFinished && EnableRecovery && simulation.TryAssignRecovery())
-			runStatus += $"\nRecovery assigned at tick {simulation.Tick}";
+        for (int i = 0; i < simulation.DroneCount; i++)
+        {
+            var cell = simulation.Position(i);
+            fieldView!.ColorTile(cell, trails[i]);
+            drones[i].Position = fieldView.DronePosition(cell);
+        }
 
-		for (int i = 0; i < simulation.DroneCount; i++)
-			VisitCell(drones[i], simulation.Position(i), trails[i]);
+        progress.Text =
+            $"Visited {simulation.CoveredCells} / {simulation.TargetCellCount}\n" +
+            $"Movement ticks: {simulation.Tick}\n" +
+            $"Fleet moves: {simulation.TotalMoves}";
 
-		progress.Text =
-			$"Visited {simulation.CoveredCells} / {simulation.TargetCellCount}\n" +
-			$"Movement ticks: {simulation.Tick}\n" +
-			$"Fleet moves: {simulation.TotalMoves}";
+        if (simulation.FullCoverageTick is int tick)
+            progress.Text += $"\nFull coverage at tick {tick}";
 
-		if (simulation.FullCoverageTick is int tick)
-			progress.Text += $"\nFull coverage at tick {tick}";
+        if (runStatus.Length > 0)
+            progress.Text += $"\n{runStatus}";
 
-		if (runStatus.Length > 0)
-			progress.Text += $"\n{runStatus}";
+        if (simulation.IsFinished)
+        {
+            stepTimer.Stop();
 
-		if (simulation.IsFinished)
-			stepTimer.Stop();
-	}
+            if (simulation.CoveredCells < simulation.TargetCellCount)
+                progress.Text += "\nRun ended with incomplete coverage.";
+        }
+    }
 
-	private void VisitCell(Node3D drone, GridCell cell, StandardMaterial3D trail)
-	{
-		var tile = tiles[cell.Column, cell.Row];
-		tile.MaterialOverride = trail;
-		drone.Position = tile.Position + Vector3.Up;
-	}
+    private void ShowVoronoiPreview(GridMap map, GridCell[] starts)
+    {
+        var owners = VoronoiPartition.AssignOwners(map, starts);
+        CreateFleet(starts.Length);
 
-	private void ShowVoronoiPreview()
-	{
-		var starts = GetVoronoiStarts();
-		int[,] owners;
+        var counts = new int[starts.Length];
 
-		try
-		{
-			owners = VoronoiPartition.AssignOwners(map, starts);
-		}
-		catch (System.ArgumentException error)
-		{
-			ShowError($"Invalid Voronoi starts\n{error.Message}");
-			return;
-		}
+        foreach (var cell in map.TraversableCells())
+        {
+            int owner = owners[cell.Column, cell.Row];
+            fieldView!.ColorTile(cell, trails[owner]);
+            counts[owner]++;
+        }
 
-		CreateFleet(starts.Length);
-		var counts = new int[starts.Length];
+        for (int i = 0; i < starts.Length; i++)
+            drones[i].Position = fieldView!.DronePosition(starts[i]);
 
-		for (int row = 0; row < map.Height; row++)
-		{
-			for (int column = 0; column < map.Width; column++)
-			{
-				int owner = owners[column, row];
-				tiles[column, row].MaterialOverride = trails[owner];
-				counts[owner]++;
-			}
-		}
-
-		for (int i = 0; i < starts.Length; i++)
-		{
-			var start = starts[i];
-			drones[i].Position = tiles[start.Column, start.Row].Position + Vector3.Up;
-		}
-
-		var lines = counts.Select((count, i) => $"Drone{i + 1}: {count} cells");
-		progress.Text = "Assigned territory\n" + string.Join("\n", lines);
-	}
+        var lines = counts.Select((count, i) => $"Drone{i + 1}: {count} cells");
+        progress.Text = "Assigned territory\n" + string.Join("\n", lines);
+    }
 }
