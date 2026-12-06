@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Порівняння планувальників обстеження</title>
+<style>
+:root{font:16px/1.5 "Segoe UI",system-ui,sans-serif;color:#182e40;background:#edf2f5}
+*{box-sizing:border-box}body{max-width:1180px;margin:auto;padding:24px}header,section{background:white;padding:clamp(18px,3vw,36px);margin:12px 0;border:1px solid #cad6de;border-radius:10px}
+h1,h2,h3{line-height:1.18;margin:0 0 .65em}h1{font-size:clamp(25px,4vw,42px)}h3{font-size:1.05rem}p{margin:.6em 0;color:#435768}label{display:inline-grid;gap:3px;margin:4px 14px 8px 0;font-size:.88rem;font-weight:600}select{font:inherit;padding:6px;background:white;border:1px solid #91a6b4;border-radius:4px;color:inherit}.plots,.detail{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin:16px 0}.detail{grid-template-columns:2fr 1fr}figure{min-width:0;margin:0}svg{display:block;width:100%;height:auto}svg text{font:12px system-ui;fill:#32485a}table{border-collapse:collapse;width:100%;font-size:.92rem}th,td{padding:7px 10px;text-align:right;border-bottom:1px solid #dbe3e9;white-space:nowrap}th:first-child,td:first-child{text-align:left}th{color:#385267}.scroll{overflow:auto}.key{display:inline-flex;align-items:center;gap:5px;margin-right:12px}.swatch{display:inline-block;width:13px;height:4px}small{color:#4a6070}summary{cursor:pointer}.scenario{font-variant-numeric:tabular-nums}@media(max-width:790px){body{padding:8px}.plots,.detail{grid-template-columns:1fr}.plots figure{max-width:500px}}
+</style>
+<header><h1>Порівняння планувальників обстеження</h1><p id="design"></p></header>
+<section><h2>Результати серії</h2>
+<label>Тип карти<select id="layout"></select></label>
+<label>Перерозподіл завдань<select id="mode"><option value="True">Увімкнено</option><option value="False">Вимкнено</option></select></label>
+<p id="sample"></p><div class="scroll"><table><thead><tr><th>Планувальник</th><th>Досягли 95 %</th><th>Не досягли</th><th>Час до 95 %, с¹</th><th>Відстань, од.</th><th>Перекриття, %</th></tr></thead><tbody id="summary"></tbody></table></div>
+<p><small>У таблиці наведено медіани. ¹ Час обчислено лише для запусків, що досягли порога. Відрізок на графіку охоплює 25–75-й процентилі, точка позначає медіану.</small></p>
+<div class="plots" id="plots"></div></section>
+<section><h2>Окремий сценарій</h2><label>Карта та розміщення<select id="scenario"></select></label><p id="schedule"></p>
+<div class="detail"><figure><h3>Покриття за модельним часом</h3><div id="curve"></div></figure><figure><h3>Початкові позиції БПЛА</h3><div id="map"></div><small>Номери позначають БПЛА, темні клітинки — перешкоди, помаранчеві маркери — заплановані відмови.</small></figure></div>
+<div id="legend"></div><p><small>Вертикальні лінії позначають заплановані відмови. Крива закінчується в момент завершення маршруту. Горизонтальна пунктирна лінія позначає 95 %.</small></p>
+<div class="scroll"><table><thead><tr><th>Планувальник</th><th>Покриття, %</th><th>Час до 95 %, с</th><th>Завершення, с</th><th>Відстань, од.</th><th>Перекриття, %</th><th>Початок перерозподілу, с</th><th>Пропущені відмови</th></tr></thead><tbody id="individual"></tbody></table></div>
+</section>
+<section><details><summary>Методика та відтворення</summary><p id="method"></p><p>Час до 95 % — перший вимір, коли датчики обстежили щонайменше 95 % доступних плиток. Відстань включає переліт зі старту, обхід, повернення та перерозподіл завдань. Перекриття — частка всіх доступних плиток, які бачили щонайменше два різні БПЛА.</p></details></section>
+<script id="data" type="application/json"><!--DATA--></script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const data = JSON.parse($("data").textContent);
+function rows(csv) {
+  const [header,...lines] = csv.trim().split(/\r?\n/);
+  const keys = header.split(",");
+  return lines.map(line => Object.fromEntries(line.split(",").map((v,i)=>[keys[i],v])));
+}
+const runs = rows(data.runs), traces = new Map();
+for (const p of rows(data.traces)) {
+  if (!traces.has(p.run)) traces.set(p.run,[]);
+  traces.get(p.run).push([+p.time_s,+p.coverage_pct]);
+}
+const planners = [...new Set(runs.map(r=>r.planner))];
+const palette = ["#146893","#b9510d","#7851a1","#18745d"];
+const layouts = {SeededPassage:"Стіна з проходом",SeededWoodland:"Лісиста місцевість"};
+const metrics = [["time_95_s","Час до 95 %, с"],["distance","Відстань, од."],["overlap_pct","Перекриття, %"]];
+const fmt = x => x==null ? "—" : Number(x).toLocaleString("uk-UA",{maximumFractionDigits:2});
+const example=runs[0];
+$("design").textContent = runs.length+" запусків · "+data.scenarios.length+" парних сценаріїв · "+example.drone_count+" БПЛА у флоті · "+example.failed_count+" відмови в кожному запуску.";
+$("method").textContent = `Карти ${example.width} × ${example.height}. Радіус датчика — ${example.radius} од., швидкість — ${example.speed} од./с, крок вимірювання — ${example.step_seconds} с. Для всіх чотирьох планувальників карта, координати старту, номери БПЛА та такти відмов однакові в межах сценарію. Порівнюються режими з перерозподілом і без нього. Вибірки з незв’язними дискретними зонами Вороного генеруються повторно для всіх планувальників. Початкове значення генератора серії — ${example.experiment_seed}.`;
+$("layout").add(new Option("Обидва типи",""));
+for (const [id,name] of Object.entries(layouts)) $("layout").add(new Option(name,id));
+function quantile(values,p) {
+  if (!values.length) return null;
+  const i=(values.length-1)*p, n=Math.floor(i);
+  return values[n]+(i-n)*(values[Math.ceil(i)]-values[n]);
+}
+function svg(w,h,content,label) {
+  return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}">${content}</svg>`;
+}
+function line(x,y,u,v,stroke,extra="") {
+  return `<line x1="${x}" y1="${y}" x2="${u}" y2="${v}" stroke="${stroke}" ${extra}/>`;
+}
+function text(x,y,s,anchor="start") {return `<text x="${x}" y="${y}" text-anchor="${anchor}">${s}</text>`;}
+function summarize() {
+  const group=runs.filter(r=>(!$("layout").value || r.layout===$("layout").value) && r.recovery===$("mode").value);
+  const buckets=planners.map(name=>group.filter(r=>r.planner===name));
+  const dist=(bucket,key)=>bucket.filter(r=>r[key]!=="").map(r=>+r[key]).sort((a,b)=>a-b);
+  $("sample").textContent=`${buckets[0].length} сценаріїв на кожен планувальник.`;
+  $("summary").innerHTML=buckets.map((b,i)=>{
+    const reached=dist(b,"time_95_s").length;
+    return `<tr><td>${planners[i]}</td><td>${reached} / ${b.length}</td><td>${b.length-reached}</td>`+
+      metrics.map(([k])=>`<td>${fmt(quantile(dist(b,k),.5))}</td>`).join("")+"</tr>";
+  }).join("");
+  $("plots").innerHTML=metrics.map(([key,title])=>{
+    const sets=buckets.map(b=>dist(b,key));
+    const max=Math.max(1,...sets.map(s=>quantile(s,.75)??0));
+    const x=v=>132+v/max*180;
+    let marks="";
+    for(let i=0;i<=2;i++) marks+=line(x(i*max/2),12,x(i*max/2),110,"#d8e1e7")+text(x(i*max/2),129,fmt(i*max/2),"middle");
+    sets.forEach((s,i)=>{
+      const y=20+i*27;
+      marks+=text(1,y+4,planners[i]);
+      if(!s.length){marks+=text(140,y+4,"Не досягнуто");return;}
+      marks+=line(x(quantile(s,.25)),y,x(quantile(s,.75)),y,palette[i],'stroke-width="5"')+
+        `<circle cx="${x(quantile(s,.5))}" cy="${y}" r="5" fill="${palette[i]}" stroke="white"/>`;
+    });
+    return "<figure><h3>"+title+"</h3>"+svg(340,140,marks,title)+"</figure>";
+  }).join("");
+  const old=$("scenario").value;
+  $("scenario").replaceChildren();
+  for(const r of buckets[0]) $("scenario").add(new Option(`${layouts[r.layout]} · seed ${r.seed} · вибірка ${r.draw}`,r.scenario));
+  if([...$("scenario").options].some(o=>o.value===old)) $("scenario").value=old;
+  detail();
+}
+function detail() {
+  const group=runs.filter(r=>r.scenario===$("scenario").value && r.recovery===$("mode").value);
+  const r=group[0], events=r.schedule.split("|").map(t=>t.split("@").map(Number));
+  const scenario=data.scenarios.find(s=>s.scenario===+r.scenario);
+  $("schedule").textContent="Відмови: "+events.map(([id,t])=>`БПЛА ${id} — такт ${t} (${fmt(t*r.step_seconds)} с)`).join(", ")+".";
+  const w=700,h=255,xMax=Math.max(1,...group.map(g=>+g.finish_s));
+  const x=t=>42+t/xMax*636, y=p=>214-p*1.9;
+  let marks="";
+  for(let i=0;i<=4;i++){
+    marks+=line(x(0),y(i*25),x(xMax),y(i*25),"#d8e1e7")+text(36,y(i*25)+4,i*25,"end");
+    marks+=text(x(xMax*i/4),232,fmt(xMax*i/4),"middle");
+  }
+  marks+=text(40,14,"Покриття, %")+text(678,252,"Час, с","end")+line(x(0),y(95),x(xMax),y(95),"#506676",'stroke-dasharray="4 4"');
+  for(const [id,t] of events) if(t*r.step_seconds<=xMax)
+    marks+=line(x(t*r.step_seconds),y(0),x(t*r.step_seconds),y(100),"#bb642d",'stroke-dasharray="2 4"');
+  group.forEach((g,i)=>{
+    const points=traces.get(g.run);
+    const path=points.map(([t,p],j)=>j?`H${x(t).toFixed(2)}V${y(p).toFixed(2)}`:`M${x(t)} ${y(p)}`).join("");
+    marks+=`<path d="${path}" fill="none" stroke="${palette[i]}" stroke-width="2"><title>${g.planner}</title></path>`;
+  });
+  $("curve").innerHTML=svg(w,h,marks,"Криві покриття чотирьох планувальників");
+  const cell=17;
+  let cells=`<rect width="${r.width*cell}" height="${r.height*cell}" fill="#e6edf0"/>`;
+  for(const [i,j] of scenario.blocked) cells+=`<rect x="${i*cell}" y="${j*cell}" width="17" height="17" fill="#536b77"/>`;
+  r.starts.split("|").forEach((p,i)=>{
+    const [cx,cy]=p.split(":").map(n=>(+n+.5)*cell);
+    cells+=`<circle cx="${cx}" cy="${cy}" r="8" fill="${events.some(e=>e[0]===i+1)?"#f4ae62":"#b3daeb"}" stroke="#334c5a"/>`+text(cx,cy+4,i+1,"middle");
+  });
+  $("map").innerHTML=svg(cell*r.width,cell*r.height,cells,"Карта перешкод і фактичних стартових позицій");
+  $("individual").innerHTML=group.map(g=>`<tr><td>${g.planner}</td><td>${fmt(g.coverage_pct)}</td><td>${g.time_95_s?fmt(g.time_95_s):"Не досягнуто"}</td><td>${fmt(g.finish_s)}</td><td>${fmt(g.distance)}</td><td>${fmt(g.overlap_pct)}</td><td>${g.recovery_tick?fmt(g.recovery_tick*g.step_seconds):"—"}</td><td>${g.missed||"—"}</td></tr>`).join("");
+}
+$("legend").innerHTML=planners.map((p,i)=>`<span class="key"><span class="swatch" style="background:${palette[i]}"></span>${p}</span>`).join("");
+$("scenario").onchange=detail;
+$("layout").onchange=$("mode").onchange=summarize;
+summarize();
+</script></html>

@@ -1,6 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <EmbeddedResource Include="SurveyReport.html" LogicalName="SurveyReport.html" />
     <ProjectReference Include="..\..\src\DroneCoverage.Core\DroneCoverage.Core.csproj" />
   </ItemGroup>
 

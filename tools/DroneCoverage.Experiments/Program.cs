@@ -1,6 +1,12 @@
 ﻿using System.Globalization;
 using DroneCoverage.Core;
 
+if (args is ["--survey", "--seed", var seedText] && int.TryParse(seedText, out int experimentSeed))
+{
+    SurveyExperiments.Run(experimentSeed);
+    return;
+}
+
 if (args is ["--survey"])
 {
     SurveyExperiments.Run();
