@@ -63,3 +63,20 @@ The runner writes 17 trials covering row bands and contiguous sweeps, paired fai
 | `sim/` | Godot scene, Inspector settings, drone and tile rendering, and HUD |
 | `tests/DroneCoverage.Core.Tests/` | xUnit tests for partitions, routes, movement, failure, and recovery |
 | `tools/DroneCoverage.Experiments/` | Headless scenarios and CSV export |
+
+## Survey statistics and matched planner experiments
+
+In Survey Flight, press **N** to cycle through drones. The HUD divides the selected drone's unique observed tiles of each terrain category by all eligible tiles of that category. An absent or entirely ineligible category displays N/A. Buildings appear as a distinct count. When the flight ends, the in-scene summary shows fleet totals and one row per drone. Use **Back to map** to dismiss the summary and **S** to reopen it. The default ten Voronoi starts are staggered across the map and can be edited in Survey setup. A building counts when the swept sensor disk touches its ground-floor footprint, including at spawn. Each rendered building counts once per observer. Wall segments are separate landmarks and do not count as buildings.
+
+From the repository root, run the matched grid benchmark and render its plots (Python with Matplotlib installed).
+
+```bash
+dotnet run --project tools/DroneCoverage.Experiments -- --survey
+python tools/DroneCoverage.Experiments/plot_survey.py
+```
+
+The benchmark uses the grid scenario's navigation rules. Walls and groves block flight and their tiles are ineligible. The interactive survey scene allows overflight of walls and woodland and excludes mountains. Both use the same swept sensor and 8 × 8 observation tiles per cell.
+
+Each of the four planners runs on the same 20 × 13 passage and woodland maps for seeds 42, 137, 2026 and 9001. Two drones fly at 48 world units/s with radius 9. The odd height allows contiguous sweeps to split partway through a row. Sweep and Voronoi routes skip blocked cells and use shortest legal detours, as in Survey Flight. ObstacleTreeWalk plans directly on the traversable graph. Each map has a baseline and two drone-2 failures at tick 10, with recovery off and on.
+
+Results appear under `artifacts/experiments/survey/`. Join `coverage.csv` to `runs.csv` by run ID. Coverage includes spawn observations and is sampled every 0.25 simulated seconds. Time to 95% is the first qualifying sample. A missed run has status `missed` and an empty time. Distance sums all movement through route completion, including returns and recovery. Overlap is the percentage of all eligible tiles seen by at least two distinct drones. The summary also records actual starts and raw tile counts. The PDF groups runs by map and failure condition.

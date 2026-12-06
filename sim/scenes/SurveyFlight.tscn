@@ -14,8 +14,40 @@ MapHeight = 48
 MapLayout = 0
 TreeCells = Array[Vector2i]([])
 DroneCount = 10
-VoronoiStarts = Array[Vector2i]([Vector2i(0, 0), Vector2i(16, 0), Vector2i(32, 0), Vector2i(48, 0), Vector2i(63, 0), Vector2i(0, 47), Vector2i(16, 47), Vector2i(32, 47), Vector2i(48, 47), Vector2i(63, 47)])
+VoronoiStarts = Array[Vector2i]([Vector2i(4, 6), Vector2i(22, 3), Vector2i(39, 8), Vector2i(59, 4), Vector2i(7, 24), Vector2i(32, 21), Vector2i(54, 27), Vector2i(13, 41), Vector2i(35, 37), Vector2i(58, 44)])
 FailedDroneNumber = 3
 
 [node name="CameraInput" type="Node3D" parent="Camera3D" parent_id_path=PackedInt32Array(1116195263) index="0" unique_id=123097738]
 script = ExtResource("3_5fobo")
+
+[node name="Summary" type="PanelContainer" parent="."]
+visible = false
+anchor_left = 0.05
+anchor_top = 0.05
+anchor_right = 0.95
+anchor_bottom = 0.90
+offset_bottom = -22.0
+
+[node name="Margin" type="MarginContainer" parent="Summary"]
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_bottom = 12
+
+[node name="Column" type="VBoxContainer" parent="Summary/Margin"]
+
+[node name="Header" type="HBoxContainer" parent="Summary/Margin/Column"]
+
+[node name="Title" type="Label" parent="Summary/Margin/Column/Header"]
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 24
+text = "Survey summary"
+
+[node name="Close" type="Button" parent="Summary/Margin/Column/Header"]
+text = "Back to map"
+
+[node name="Scroll" type="ScrollContainer" parent="Summary/Margin/Column"]
+size_flags_vertical = 3
+
+[node name="Results" type="VBoxContainer" parent="Summary/Margin/Column/Scroll"]
+theme_override_constants/separation = 12

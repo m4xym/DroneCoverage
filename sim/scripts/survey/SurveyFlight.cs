@@ -48,13 +48,11 @@ public partial class SurveyFlight : SimulationController
     private Vector2[] segmentEnds = Array.Empty<Vector2>();
     private bool[] scanning = Array.Empty<bool>();
 
-    // Zero means unseen. Positive values identify the first observer.
-    // A shared tile keeps its first observer and a separate shared flag.
-    private byte[] firstObserver = Array.Empty<byte>();
-    private bool[] seenBySeveral = Array.Empty<bool>();
-
-    private int observed;
-    private int sharedTiles;
+    private SurveyObservations observations = null!;
+    private int selectedDrone;
+    private PanelContainer summary = null!;
+    private static readonly SurveyGround[] TerrainColumns =
+        Enum.GetValues<SurveyGround>().Where(kind => kind != SurveyGround.Building).ToArray();
     private int displayedTick;
     private double tickDuration;
     private double segmentElapsed;
@@ -70,6 +68,8 @@ public partial class SurveyFlight : SimulationController
     public override void _Ready()
     {
         hud = GetNode<Label>("Progress");
+        summary = GetNode<PanelContainer>("Summary");
+        summary.GetNode<Button>("Margin/Column/Header/Close").Pressed += () => summary.Hide();
         surveyCamera = GetNode<Camera3D>("Camera3D");
         var timer = GetNode<Godot.Timer>("StepTimer");
         timer.Stop();
@@ -162,6 +162,23 @@ public partial class SurveyFlight : SimulationController
 
     public override void _UnhandledKeyInput(InputEvent input)
     {
+        if (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.S } &&
+            surveyRun != null && !inFlight)
+        {
+            summary.Visible = !summary.Visible;
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
+        if (input is InputEventKey { Pressed: true, Echo: false, Keycode: Key.N } &&
+            surveyRun != null)
+        {
+            selectedDrone = (selectedDrone + 1) % aircraft.Length;
+            UpdateHud();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
         if (input is InputEventKey
             { Pressed: true, Echo: false, Keycode: Key.V })
         {
@@ -293,7 +310,7 @@ public partial class SurveyFlight : SimulationController
                 throw new ArgumentOutOfRangeException(nameof(Strategy));
         }
 
-        return preferred.Select(ConnectRoute).ToArray();
+        return preferred.Select(navigation.ConnectRoute).ToArray();
     }
 
     private static void ValidateFleetSize(int count)
@@ -315,66 +332,6 @@ public partial class SurveyFlight : SimulationController
             if (!unique.Add(start))
                 throw new ArgumentException($"Two drones have the same start {start}.");
         }
-    }
-
-    private GridCell[] ConnectRoute(GridCell[] preferred)
-    {
-        var route = new List<GridCell>();
-
-        foreach (GridCell target in preferred)
-        {
-            if (!navigation.IsTraversable(target))
-                continue;
-
-            if (route.Count == 0)
-            {
-                route.Add(target);
-                continue;
-            }
-
-            GridCell from = route[^1];
-            int distance = Math.Abs(from.Column - target.Column)
-                + Math.Abs(from.Row - target.Row);
-
-            if (distance == 1)
-                route.Add(target);
-            else if (distance > 1)
-                AppendDetour(from, target, route);
-        }
-
-        if (route.Count == 0)
-            throw new InvalidOperationException("A drone's assigned region has no open cells.");
-
-        return route.ToArray();
-    }
-
-    private void AppendDetour(GridCell from, GridCell target, List<GridCell> route)
-    {
-        var parent = new Dictionary<GridCell, GridCell> { [from] = from };
-        var queue = new Queue<GridCell>();
-        queue.Enqueue(from);
-
-        while (queue.TryDequeue(out GridCell current))
-        {
-            if (current == target)
-            {
-                var path = new Stack<GridCell>();
-                for (GridCell p = target; p != from; p = parent[p])
-                    path.Push(p);
-
-                route.AddRange(path);
-                return;
-            }
-
-            foreach (GridCell next in navigation.Neighbors(current))
-            {
-                if (parent.TryAdd(next, current))
-                    queue.Enqueue(next);
-            }
-        }
-
-        throw new InvalidOperationException(
-            $"No route from {from} to {target}. Check the layout and terrain combination.");
     }
 
     private void CreateAircraft(GridCell[] starts)
@@ -442,7 +399,10 @@ public partial class SurveyFlight : SimulationController
         UpdateSensors();
 
         if (!inFlight)
+        {
+            ShowSummary(run);
             return;
+        }
 
         // Compute the next grid transition now. Expose its failure or recovery
         // effects only after the aircraft have physically reached that tick.
@@ -457,54 +417,9 @@ public partial class SurveyFlight : SimulationController
 
     private void Observe(int drone, Vector2 from, Vector2 to)
     {
-        int Column(float x) => Mathf.Clamp(
-            Mathf.FloorToInt((x + WorldWidth / 2f) / TileSize), 0, TileColumns - 1);
-        int Row(float y) => Mathf.Clamp(
-            Mathf.FloorToInt((y + WorldDepth / 2f) / TileSize), 0, TileRows - 1);
-
-        int left = Column(Mathf.Min(from.X, to.X) - SensorRadius);
-        int right = Column(Mathf.Max(from.X, to.X) + SensorRadius);
-        int top = Row(Mathf.Min(from.Y, to.Y) - SensorRadius);
-        int bottom = Row(Mathf.Max(from.Y, to.Y) + SensorRadius);
-
-        Vector2 segment = to - from;
-        float lengthSquared = segment.LengthSquared();
-        float radiusSquared = SensorRadius * SensorRadius;
-        byte observer = (byte)(drone + 1);
-
-        for (int y = top; y <= bottom; y++)
-        {
-            for (int x = left; x <= right; x++)
-            {
-                int index = y * TileColumns + x;
-                if (firstObserver[index] == observer || seenBySeveral[index])
-                    continue;
-
-                var cell = new GridCell(x / Subdivision, y / Subdivision);
-                if (!navigation.IsTraversable(cell))
-                    continue;
-
-                Vector2 center = TilePoint(x, y);
-                float t = lengthSquared == 0f ? 0f :
-                    Mathf.Clamp((center - from).Dot(segment) / lengthSquared, 0f, 1f);
-
-                if (center.DistanceSquaredTo(from + t * segment) > radiusSquared)
-                    continue;
-
-                if (firstObserver[index] == 0)
-                {
-                    firstObserver[index] = observer;
-                    observed++;
-                    surveyTiles.SetInstanceColor(index, FleetColor(drone).Darkened(0.32f));
-                }
-                else
-                {
-                    seenBySeveral[index] = true;
-                    sharedTiles++;
-                    surveyTiles.SetInstanceColor(index, new Color("#b297d8"));
-                }
-            }
-        }
+        observations.Scan(drone, from.X, from.Y, to.X, to.Y, SensorRadius,
+            (index, shared) => surveyTiles.SetInstanceColor(index,
+                shared ? new Color("#b297d8") : FleetColor(drone).Darkened(0.32f)));
     }
 
     private static Color FleetColor(int index) => index switch
@@ -558,8 +473,7 @@ public partial class SurveyFlight : SimulationController
     private void BuildTerrain()
     {
         int count = checked(TileColumns * TileRows);
-        firstObserver = new byte[count];
-        seenBySeveral = new bool[count];
+        observations = new SurveyObservations(navigation, terrain);
 
         surveyMaterial = new ShaderMaterial
         {
@@ -673,6 +587,7 @@ public partial class SurveyFlight : SimulationController
                     float cz = p.Y + (depth - 1) * CellSize / 2f;
                     float height = 9f + column % 3 * 2f;
 
+                    observations.AddBuilding(cx, cz, width * CellSize - 3f, depth * CellSize - 3f);
                     AddLandmark(new BoxMesh
                     {
                         Size = new Vector3(width * CellSize - 3f, height, depth * CellSize - 3f),
@@ -723,6 +638,47 @@ public partial class SurveyFlight : SimulationController
         surveyCamera.Size = 1.05f * Mathf.Max(height, width * viewport.Y / viewport.X);
     }
 
+    private string TerrainPercent(int drone, SurveyGround kind) =>
+        observations.Percent(drone, kind) is double value ? $"{value:F1}%" : "N/A";
+
+    private void ShowSummary(ScenarioRun run)
+    {
+        var fleet = run.Fleet;
+        var results = summary.GetNode<VBoxContainer>("Margin/Column/Scroll/Results");
+        int eligible = observations.Eligible;
+        results.AddChild(new Label
+        {
+            Text = $"{Strategy}    |    {displayedTick * tickDuration:N2} simulated seconds    |    " +
+                $"{fleet.TotalMoves * CellSize:N0} units flown\n" +
+                $"Surveyed tiles: {observations.Observed:N0} / {eligible:N0} ({100.0 * observations.Observed / eligible:F1}%)\n" +
+                $"Seen by multiple drones: {observations.Shared:N0} ({100.0 * observations.Shared / eligible:F1}%)\n" +
+                $"Distinct buildings observed by the fleet: {observations.ObservedBuildings}" +
+                (eventText.Length > 0 ? "\n" + eventText : "")
+        });
+
+        var table = new GridContainer { Columns = 4 + TerrainColumns.Length };
+        table.AddThemeConstantOverride("h_separation", 16);
+        results.AddChild(table);
+        void Cell(string text) => table.AddChild(new Label { Text = text });
+
+        Cell("Drone");
+        Cell("Status");
+        Cell("Surveyed tiles");
+        Cell("Buildings");
+        foreach (var kind in TerrainColumns)
+            Cell(kind.ToString());
+        for (int drone = 0; drone < fleet.DroneCount; drone++)
+        {
+            Cell((drone + 1).ToString());
+            Cell(fleet.IsFailed(drone) ? "Failed" : "Finished");
+            Cell($"{observations.ObservedTiles(drone):N0}");
+            Cell(observations.BuildingCount(drone).ToString());
+            foreach (var kind in TerrainColumns)
+                Cell(TerrainPercent(drone, kind));
+        }
+        summary.Show();
+    }
+
     private void UpdateHud()
     {
         int target = navigation.TraversableCellCount * Subdivision * Subdivision;
@@ -731,10 +687,12 @@ public partial class SurveyFlight : SimulationController
         hud.Text =
             $"{Strategy}    |    {(inFlight ? "Flying" : "Routes complete")}\n" +
             $"Drones active   {active} / {aircraft.Length}    |    Tick {displayedTick}\n" +
-            $"Observed ground   {observed:N0} / {target:N0}    " +
-            $"({100.0 * observed / target:F1}%)\n" +
-            $"Seen by multiple drones   {sharedTiles:N0}\n" +
+            $"Observed ground   {observations.Observed:N0} / {target:N0}    " +
+            $"({100.0 * observations.Observed / target:F1}%)\n" +
+            $"Seen by multiple drones   {observations.Shared:N0}\n" +
             (eventText.Length > 0 ? eventText + "\n" : "") +
-            "V   Toggle view";
+            $"Drone {selectedDrone + 1}   |   {observations.BuildingCount(selectedDrone)} distinct buildings   |   N   Next drone\n" +
+            string.Join("   ", TerrainColumns.Select(kind => $"{kind} {TerrainPercent(selectedDrone, kind)}")) + "\n" +
+            (inFlight ? "V   Toggle view" : "V   Toggle view    |    S   Survey summary");
     }
 }

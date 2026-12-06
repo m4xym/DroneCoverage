@@ -1,6 +1,12 @@
 ﻿using System.Globalization;
 using DroneCoverage.Core;
 
+if (args is ["--survey"])
+{
+    SurveyExperiments.Run();
+    return;
+}
+
 string fileName = args.Length switch
 {
     0 => "coverage-results.csv",

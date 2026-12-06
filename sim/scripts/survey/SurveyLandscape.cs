@@ -4,21 +4,12 @@ using System.Collections.Generic;
 
 using GridMap = DroneCoverage.Core.GridMap;
 
-public enum SurveyGround
-{
-    Open,
-    Mountain,
-    Gorge,
-    Woodland,
-    Building
-}
-
 public sealed class SurveyLandscape
 {
     public const int Width = 48;
     public const int Height = 30;
-    public const int TilesPerCell = 8;
-    public const float CellSize = 12f;
+    public const int TilesPerCell = SurveyObservations.TilesPerCell;
+    public const float CellSize = SurveyObservations.CellSize;
 
     public const int TileColumns = Width * TilesPerCell;
     public const int TileRows = Height * TilesPerCell;
