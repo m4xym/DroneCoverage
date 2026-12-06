@@ -8,4 +8,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/DroneCoverage.Core.Tests/DroneCoverage.Core.Tests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/DroneCoverage.Experiments/DroneCoverage.Experiments.csproj" />
+  </Folder>
 </Solution>

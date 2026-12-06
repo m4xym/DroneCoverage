@@ -38,3 +38,5 @@ _ReSharper*/
 *.userosscache
 *.sln.docstates
 *.DotSettings.user
+
+/artifacts/experiments/
