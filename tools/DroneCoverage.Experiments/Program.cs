@@ -11,12 +11,21 @@ string fileName = args.Length switch
 if (Path.GetFileName(fileName) != fileName ||
     !fileName.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
 {
-    throw new ArgumentException("Provide a CSV filename such as run-02.csv.");
+    throw new ArgumentException("Provide a CSV filename such as step-42.csv.");
 }
 
 string outputDir = Path.Combine("artifacts", "experiments");
 Directory.CreateDirectory(outputDir);
 string outputPath = Path.Combine(outputDir, fileName);
+
+using var output = new StreamWriter(outputPath);
+output.WriteLine(
+    "strategy,drone_count,failed_drone,failure_tick,recovery_enabled," +
+    "recovery_start_tick,covered_at_recovery_start,covered_cells," +
+    "full_coverage_tick,finish_tick,total_moves,target_cells,failure_applied," +
+    "layout,width,height,seed,generator_version,blocked_cells,obstacle_density,starts");
+
+int trials = 0;
 
 var planners = new (string Name, Func<int, GridCell[][]> Plan)[]
 {
@@ -24,53 +33,65 @@ var planners = new (string Name, Func<int, GridCell[][]> Plan)[]
     ("ContiguousSweep", ContiguousSweepPlanner.Plan)
 };
 
-using var output = new StreamWriter(outputPath);
-output.WriteLine(
-    "strategy,drone_count,failed_drone,failure_tick,recovery_enabled," +
-    "recovery_start_tick,covered_at_recovery_start,covered_cells," +
-    "full_coverage_tick,finish_tick,total_moves,target_cells,failure_applied");
-
 foreach (var planner in planners)
 {
-    const int droneCount = 3;
-    const int failedDrone = 2;
-    var routes = planner.Plan(droneCount);
+    var routes = planner.Plan(3);
+    WriteTrial(GridMap.Default, FieldLayout.Open, null, planner.Name, routes, 0, null, false);
 
-    WriteTrial(output, GridMap.Default, planner.Name, routes, 0, null, false);
-
-    foreach (int failureTick in new[] { 0, 10, 20 })
+    foreach (int tick in new[] { 0, 10, 20 })
     {
-        WriteTrial(output, GridMap.Default, planner.Name, routes, failedDrone, failureTick, false);
-        WriteTrial(output, GridMap.Default, planner.Name, routes, failedDrone, failureTick, true);
+        WriteTrial(GridMap.Default, FieldLayout.Open, null, planner.Name, routes, 2, tick, false);
+        WriteTrial(GridMap.Default, FieldLayout.Open, null, planner.Name, routes, 2, tick, true);
     }
 }
 
-// Include the closed tree walk as a separate baseline. Its drones start
-// at specified corners and return home after covering their territories.
-var starts = new[]
+var cornerStarts = new[]
 {
-    new GridCell(0, 0),
-    new GridCell(9, 0),
-    new GridCell(0, 9)
+    new GridCell(0, 0), new GridCell(9, 0), new GridCell(0, 9)
 };
 
-WriteTrial(output, GridMap.Default, "VoronoiTreeWalk", VoronoiTreeWalkPlanner.Plan(starts),
-    0, null, false);
+WriteTrial(GridMap.Default, FieldLayout.Open, null, "VoronoiTreeWalk",
+    VoronoiTreeWalkPlanner.Plan(cornerStarts), 0, null, false);
 
-// A fleet with no survivor provides a useful recovery edge case.
-WriteTrial(output, GridMap.Default, "ContiguousSweep", ContiguousSweepPlanner.Plan(1),
-    1, 0, true);
+WriteTrial(GridMap.Default, FieldLayout.Open, null, "ContiguousSweep",
+    ContiguousSweepPlanner.Plan(1), 1, 0, true);
 
-var grove = ScenarioMap.Create(20, 12, FieldLayout.WallWithGap,
+const int width = 20;
+const int height = 12;
+var starts = new[] { new GridCell(0, 0), new GridCell(19, 0) };
+
+var grove = ScenarioMap.Create(width, height, FieldLayout.WallWithGap,
     new HashSet<GridCell> { new(13, 3), new(14, 3), new(14, 4) });
-var groveRoutes = ObstacleCoveragePlanner.Plan(grove, new GridCell[] { new(0, 0), new(19, 0) });
-WriteTrial(output, grove, "ObstacleTreeWalk", groveRoutes, 2, 10, true);
 
-Console.WriteLine($"Wrote 17 scenarios to {Path.GetFullPath(outputPath)}");
+WriteTrial(grove, FieldLayout.WallWithGap, null, "ObstacleTreeWalk",
+    ObstacleCoveragePlanner.Plan(grove, starts), 2, 10, true);
 
-static void WriteTrial(
-    TextWriter output,
+WriteMatchedTrials(new GridMap(width, height), FieldLayout.Open, null);
+
+foreach (var layout in new[] { FieldLayout.SeededPassage, FieldLayout.SeededWoodland })
+{
+    foreach (int seed in new[] { 42, 137, 2026, 9001 })
+    {
+        var field = ScenarioMap.Generate(width, height, layout, seed, starts);
+        WriteMatchedTrials(field.Map, layout, seed);
+    }
+}
+
+Console.WriteLine($"Wrote {trials} scenarios to {Path.GetFullPath(outputPath)}");
+
+void WriteMatchedTrials(GridMap map, FieldLayout layout, int? seed)
+{
+    var routes = ObstacleCoveragePlanner.Plan(map, starts);
+
+    WriteTrial(map, layout, seed, "ObstacleTreeWalk", routes, 0, null, false);
+    WriteTrial(map, layout, seed, "ObstacleTreeWalk", routes, 2, 10, false);
+    WriteTrial(map, layout, seed, "ObstacleTreeWalk", routes, 2, 10, true);
+}
+
+void WriteTrial(
     GridMap map,
+    FieldLayout layout,
+    int? seed,
     string strategy,
     GridCell[][] routes,
     int failedDrone,
@@ -78,8 +99,15 @@ static void WriteTrial(
     bool recoveryEnabled)
 {
     var run = new ScenarioRun(map, routes, failedDrone, failureTick, recoveryEnabled);
+
     while (run.Advance()) { }
+
     var sim = run.Fleet;
+    int area = checked(map.Width * map.Height);
+    int blocked = area - map.TraversableCellCount;
+    string density = ((double)blocked / area).ToString("F6", CultureInfo.InvariantCulture);
+    string startCells = string.Join("|", routes.Select(route =>
+        FormattableString.Invariant($"{route[0].Column}:{route[0].Row}")));
 
     output.WriteLine(string.Join(",",
         strategy,
@@ -94,7 +122,17 @@ static void WriteTrial(
         Number(sim.Tick),
         Number(sim.TotalMoves),
         Number(sim.TargetCellCount),
-        run.FailureApplied ? "true" : "false"));
+        run.FailureApplied ? "true" : "false",
+        layout.ToString(),
+        Number(map.Width),
+        Number(map.Height),
+        Number(seed),
+        Number(seed.HasValue ? ScenarioMap.GeneratorVersion : null),
+        Number(blocked),
+        density,
+        startCells));
+
+    trials++;
 }
 
 static string Number(int? value) =>
