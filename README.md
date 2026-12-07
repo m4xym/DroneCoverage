@@ -1,84 +1,61 @@
 # DroneCoverage
 
-## Run the project
+DroneCoverage моделює обстеження території групою БПЛА. У симуляторі можна порівняти чотири алгоритми планування маршрутів, задати моменти відмов і виміряти, як швидко справні БПЛА завершують обстеження мапи.
 
-Use the .NET 10 SDK for the solution, tests, and experiment runner. The desktop simulation and Core target .NET 8. For the interactive scene, use the Godot .NET editor matching the project's Godot.NET.Sdk 4.7.2.
+## Запуск симулятора
 
-From the repository root:
+Потрібні .NET 10 SDK і Godot 4.7.2
 
 ```bash
-dotnet test tests/DroneCoverage.Core.Tests/DroneCoverage.Core.Tests.csproj
 dotnet build DroneCoverage.slnx
+dotnet test tests/DroneCoverage.Core.Tests
+godot --path sim
 ```
 
-Open `sim/project.godot` in Godot .NET and press **F5**, or run `godot --path sim` from the repository root using the .NET-enabled executable. The project opens the survey settings menu. Choose **Start survey** to enter the map. Use **Space** to pause or resume, **+** and **−** to change playback speed, the mouse wheel to zoom, and middle-drag to pan.
+Симулятор також можна запустити з редактора Godot.
 
-## Planning modes
+## Структура репозиторію
 
-| Strategy | Fleet configuration | Behavior |
+| Шлях | Призначення |
+|---|---|
+| `DroneCoverage.slnx` | Файл рішення .NET для збирання всіх проєктів. |
+| `src/DroneCoverage.Core/` | Модель сітки (`Grid`), планувальники (`Planning`), сценарії відмов (`Scenarios`), рух і перерозподіл завдань (`Simulation`), облік покриття (`Survey`). |
+| `sim/` | Проєкт Godot. У `scenes/` містяться сцени, у `scripts/` - код налаштування й візуалізації польоту. |
+| `tests/DroneCoverage.Core.Tests/` | Тести маршрутів, покриття, відмов і перерозподілу завдань. |
+| `tools/DroneCoverage.Experiments/` | Консольний запуск експериментів, експорт CSV та формування HTML-звіту. |
+
+## Стратегії планування
+
+| Стратегія | Як розподіляється територія | Як рухається БПЛА |
 |---|---|---|
-| Row Bands | Drone Count, 1–map height | Assign whole rows to each drone. Each route sweeps back and forth across its band. |
-| Contiguous Sweep | Drone Count, 1–map height | Split one continuous field sweep into sections whose lengths differ by at most one cell. |
-| Voronoi Preview | One entry per drone in Voronoi Starts | Color each cell by its nearest starting point using squared Euclidean distance. Ties go to the earlier entry. |
-| Voronoi Tree Walk | Same starting points as the preview | Walk a depth-first tree through each territory, backtrack, and return to the starting cell. The planner reports a territory that cannot be covered using edge-adjacent moves. |
-| Obstacle Tree Walk | One entry per drone in Voronoi Starts | Assign reachable cells by breadth-first search and walk each resulting tree. |
+| **Row Bands** | Кожен БПЛА отримує смугу із сусідніх повних рядків. | Проходить рядки змійкою, змінюючи напрямок наприкінці кожного рядка. |
+| **Contiguous Sweep** | Один маршрут змійкою через усю карту ділиться на послідовні відрізки приблизно однакової довжини. Межа може проходити посеред рядка. | Долітає до початку свого відрізка й обстежує його до кінця. |
+| **Voronoi Tree Walk** | Кожна клітинка належить БПЛА, старт якого найближчий за евклідовою відстанню. | Обходить дерево своєї зони в глибину й повертається вздовж уже пройдених гілок. |
+| **Obstacle Tree Walk** | Пошук у ширину одночасно з усіх стартів розподіляє клітинки за довжиною найкоротшого прохідного шляху. | Обходить гілки отриманого дерева й повертається до старту. |
 
-## Saved wall and grove scenario
+Режим **Voronoi Preview** показує межі зон Вороного до початку польоту.
 
-For the wall-and-grove example, open `sim/scenes/Main.tscn`, select the root, set **Map Layout** to **Wall With Gap**, and press **F6** to run that scene. The wall at column 9 has a passage at row 8. Three trees occupy (13,3), (14,3), and (14,4), leaving 226 survey cells. The drones start at (0,0) and (19,0). Drone2 stops at tick 10 and recovery is enabled. Press V to switch views. Compare the HUD with the ObstacleTreeWalk row in the experiment CSV.
 
-## Reproduce a drone failure
+## Налаштування симуляції
 
-Set **Map Width** and **Map Height** to 10, select **Open** for **Map Layout**, and empty **Tree Cells**. Choose **Contiguous Sweep**, set **Drone Count** to 3, **Failed Drone Numbers** to [2], and **Failure Tick** to 10. A failure at tick 10 takes effect after the tenth move. Clear the failed drone list for a baseline without failure.
-
-| Trial | Expected outcome |
+| Параметр або дія | Опис |
 |---|---|
-| No failure | 100 cells covered at tick 33 with 97 fleet moves. |
-| Drone2 fails, recovery off | 78 cells covered at tick 33 with 75 fleet moves. |
-| Drone2 fails, recovery on | An idle surviving drone takes over unfinished cells and the fleet reaches full coverage. |
+| **Drone starts** | Задає стартові координати БПЛА, порожнє поле для випадкового розміщення. |
+| **Randomize positions** | Генерує випадкові стартові координати, які можна переглянути й відредагувати перед запуском. |
+| **Розклад відмов** | Формат запису — `номер БПЛА@такт`. Наприклад, `2@10, 4@35` означає, що БПЛА № 2 відмовить на 10-му такті, а БПЛА № 4 — на 35-му. Порожнє поле вимикає відмови. |
+| **Randomize failures** | Випадково вибирає БПЛА та такти їхніх відмов. |
+| **Recovery** | Необстежену ділянку бере на себе найближчий справний БПЛА, який уже завершив свій маршрут. Якщо всі зайняті, завдання отримує перший БПЛА, що звільниться. |
+| **Start survey** / **Restart** | **Start survey** запускає політ. **Restart** повторює його з тими самими стартовими позиціями та розкладом відмов. |
+| **Пробіл**, **+ / −** | **Пробіл** призупиняє або продовжує симуляцію. **+ / −** збільшують або зменшують швидкість відтворення. |
+| **N** — статистика БПЛА | Перемикає вибраний БПЛА. Для кожного типу місцевості показано частку обстежених ним плиток від усіх доступних плиток цього типу. Будівлі показано окремо як кількість: кожну будівлю зараховують один раз кожному БПЛА, який її спостерігав. |
+| **S** — підсумок польоту | Після завершення польоту автоматично з’являється статистика для всієї групи й кожного БПЛА окремо. Натисніть **S**, щоб відкрити підсумок знову. |
 
-In Survey setup, enter comma-separated failures as `drone@tick`, for example `2@10, 4@35`. A bare ID uses **Default tick / random max**. An empty list disables failures. **Randomize failures** draws distinct drones and assigns ticks from zero through that maximum. It draws ticks without replacement until the range is exhausted. Enter a count for an exact-size draw, or leave the count blank to randomize the count as well. Restart replays the applied schedule. Tick zero is spawn time. Failures sharing a tick are processed together before recovery assignments. If the flight ends early, the summary identifies missed failures.
-
-With recovery enabled, a survivor that has finished its route can take over on the failure tick. If all survivors are busy, assignment happens when the first one finishes. For multiple abandoned areas, the simulator matches idle survivors to the closest unclaimed work by shortest traversable path. It excludes visited cells and cells still scheduled on a healthy route. Other drones continue their surveys.
-
-## Export experiments
+## Порівняння планувальників
 
 ```bash
-dotnet run --project tools/DroneCoverage.Experiments
-dotnet run --project tools/DroneCoverage.Experiments -- run-02.csv
+dotnet run --project tools/DroneCoverage.Experiments -- --survey --seed 1111
 ```
 
-From the repository root, the default output is `artifacts/experiments/coverage-results.csv`. The optional argument is a CSV filename within that directory. Reusing a filename replaces its contents.
+Серія охоплює **320 запусків** на восьми картах двох типів - зі стіною з проходом і з лісистою місцевістю. Для кожної карти генеруються п’ять випадкових сценаріїв із **чотирма БПЛА та двома відмовами**. У межах сценарію всі чотири планувальники отримують однакові стартові позиції, номери БПЛА, що відмовлять, і такти відмов. Кожен планувальник проходить сценарій двічі - з увімкненим і вимкненим перерозподілом завдань.
 
-The runner writes 17 trials covering row bands and contiguous sweeps, paired failures with recovery on and off at ticks 0, 10, and 20, a three-drone Voronoi tree walk, a solo-drone failure, and the saved wall and grove scenario. Compare trials with the same strategy, fleet, and failure tick to measure recovery cost.
-
-- **Covered cells** counts distinct visited cells. A revisit still costs one move.
-- **Full coverage tick** records the first tick at which every cell has been visited. It stays empty for incomplete runs.
-- **Finish tick** records when movement ends. A closed tree walk may continue after full coverage while drones return home.
-- **Total moves** sums individual drone moves across the fleet. **Recovery start tick** and **covered at recovery start** identify the state when a helper receives work.
-
-## Repository layout
-
-| Path | Responsibility |
-|---|---|
-| `src/DroneCoverage.Core/` | Grid coordinates, territory assignment, route planning, fleet execution, and recovery |
-| `sim/` | Godot scene, Inspector settings, drone and tile rendering, and HUD |
-| `tests/DroneCoverage.Core.Tests/` | xUnit tests for partitions, routes, movement, failure, and recovery |
-| `tools/DroneCoverage.Experiments/` | Headless scenarios and CSV export |
-
-## Survey statistics and matched planner experiments
-
-In Survey Flight, press **N** to cycle through drones. The HUD divides the selected drone's unique observed tiles of each terrain category by all eligible tiles of that category. An absent or entirely ineligible category displays N/A. Buildings appear as a distinct count. When the flight ends, the in-scene summary shows fleet totals and one row per drone. Use **Back to map** to dismiss the summary and **S** to reopen it. Leave Drone starts blank to choose a distinct random surveyable tile for each drone at launch, or click **Randomize positions** to preview and edit the coordinates. Restart replays the applied positions. In Survey Flight, sweep drones travel from their starts to the assigned sweep. The standalone window can be resized by dragging its border. A building counts when the swept sensor disk touches its ground-floor footprint, including at spawn. Each rendered building counts once per observer. Wall segments are separate landmarks and do not count as buildings.
-
-Run the randomized benchmark from the repository root. An optional integer seed controls placement and failure schedules. The default is 2026.
-
-```bash
-dotnet run --project tools/DroneCoverage.Experiments -- --survey
-dotnet run --project tools/DroneCoverage.Experiments -- --survey --seed 73
-```
-
-Open `artifacts/experiments/survey-randomized/report.html` in a browser. The standalone Ukrainian report embeds its data and works offline. Filter the aggregate distributions by map type and recovery mode, then select a scenario to inspect its coverage curves, failure markers, obstacle map, and actual starts. The older plotting script reads the archived fixed-start CSV format under `artifacts/experiments/survey/`.
-
-Each batch uses four drones, two distinct failed IDs, and two distinct failure ticks sampled without replacement from 2–18 inclusive. Each of eight fixed 20 × 13 maps (passage and woodland, seeds 42, 137, 2026 and 9001) receives five draws. All four planners use the same ordered start cells and failure schedule in each draw, with recovery both disabled and enabled: 320 runs. The map stays fixed across draws. Disconnected discrete Voronoi assignments trigger a redraw for all planners. Sweep drones fly from their sampled position to the start of their assigned sweep. The grid benchmark treats walls and groves as blocked and measures the same swept footprint as the interactive survey scene (radius 9, speed 48 world units/s).
-
-`runs.csv` records scenario and draw seeds, actual starts, planned/applied/missed failures (drone@tick), first recovery assignment, and final metrics. Join `coverage.csv` by run ID. Time to 95% is the first qualifying 0.25-second sample; a missed run has a blank time. Distance includes all fleet movement to route completion. Overlap is the percentage of eligible tiles observed by two or more drones. Running another batch replaces these output files.
+HTML-звіт працює офлайн. Він показує, як змінюється покриття з часом, коли воно досягає 95 %, яку сумарну відстань долають БПЛА та яку частку території обстежили кілька БПЛА. Виберіть сценарій, щоб переглянути карту, стартові позиції та моменти відмов. У тому самому каталозі містяться `runs.csv` і `coverage.csv`. Їхні записи можна зіставити за ідентифікатором запуску. Те саме значення `--seed` відтворює серію.
