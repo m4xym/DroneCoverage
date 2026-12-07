@@ -4,7 +4,8 @@ DroneCoverage моделює обстеження території групо�
 
 ## Запуск симулятора
 
-Потрібні .NET 10 SDK і Godot 4.7.2
+- .NET 10 SDK
+- Godot 4.7
 
 ```bash
 dotnet build DroneCoverage.slnx
